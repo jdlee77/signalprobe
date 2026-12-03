@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.5.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.6.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -54,6 +54,14 @@ Tap **Export or share… → TAK / Google Earth map (KMZ)**. You get one `.kmz` 
 - The colored dots are images inside the file, so they show the same in any viewer, offline.
 
 `../sample-exports/` has GeoJSON and KMZ files built from **made-up** readings, for trying imports before a real drive.
+
+## Send a drive to TAK users (data package)
+
+Tap **Export or share… → TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every SIM's KMZ plus a TAK manifest.
+
+- **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu.
+- **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server (e.g. ORTAK).
+- Exporting the same drive again gives the package the same ID, so TAK replaces the old copy instead of adding a duplicate.
 
 ## Settings
 

@@ -27,9 +27,12 @@ object KmzExport {
     /**
      * @param icons PNG bytes for each band's dot (drawn by the app; any bytes work in tests)
      */
-    fun export(runDir: File, outDir: File, icons: Map<Band, ByteArray>, minSpacingM: Double = 50.0): GeoJsonExport.Result {
+    fun export(runDir: File, outDir: File, icons: Map<Band, ByteArray>, minSpacingM: Double = 50.0): GeoJsonExport.Result =
+        exportCollected(runDir, GeoJsonExport.collect(runDir, minSpacingM), outDir, icons)
+
+    /** Writes already-collected layers, so callers that also need the layers read the recording once. */
+    fun exportCollected(runDir: File, c: GeoJsonExport.Collected, outDir: File, icons: Map<Band, ByteArray>): GeoJsonExport.Result {
         outDir.mkdirs()
-        val c = GeoJsonExport.collect(runDir, minSpacingM)
         val files = c.layers.map { layer ->
             val name = GeoJsonExport.baseName(runDir, layer)
             File(outDir, "$name.kmz").also { f ->

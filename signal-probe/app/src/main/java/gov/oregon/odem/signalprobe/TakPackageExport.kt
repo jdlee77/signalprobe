@@ -1,0 +1,70 @@
+package gov.oregon.odem.signalprobe
+
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * A TAK data package (ATAK calls it a "Data Package"; older docs say "Mission Package"): one .zip
+ * holding every SIM's KMZ plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one
+ * step and can be sent to other TAK users or posted to a TAK server (e.g. ORTAK) from ATAK's
+ * Data Packages tool.
+ *
+ * Layout inside the zip:
+ *   MANIFEST/manifest.xml
+ *   <package uid>/SignalProbe-<run>-SIM1-<carrier>.kmz
+ *   <package uid>/SignalProbe-<run>-SIM2-<carrier>.kmz …
+ *
+ * The package uid is derived from the recording's name, so exporting the same drive again replaces
+ * the earlier package in TAK instead of adding a duplicate.
+ */
+object TakPackageExport {
+
+    fun packageUid(runDir: File): String = UUID.nameUUIDFromBytes("signal-probe:${runDir.name}".toByteArray()).toString()
+
+    fun export(runDir: File, outDir: File, icons: Map<Band, ByteArray>, minSpacingM: Double = 50.0): GeoJsonExport.Result {
+        outDir.mkdirs()
+        val kmzDir = File(outDir, "kmz-for-package").apply { deleteRecursively(); mkdirs() }
+        val collected = GeoJsonExport.collect(runDir, minSpacingM)
+        val kmz = KmzExport.exportCollected(runDir, collected, kmzDir, icons)
+        if (kmz.files.isEmpty()) return GeoJsonExport.Result(emptyList(), emptyList(), kmz.skippedNoGps)
+
+        val uid = packageUid(runDir)
+        val sims = collected.layers.joinToString(", ") { "SIM ${it.slot + 1} ${it.carrier}" }
+        val name = "Signal Probe ${runDir.name} ($sims)"
+        val out = File(outDir, "SignalProbe-${runDir.name}-TAK.zip")
+
+        ZipOutputStream(out.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("MANIFEST/manifest.xml"))
+            zip.write(manifest(uid, name, kmz.files.map { "$uid/${it.name}" to it.nameWithoutExtension }).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            kmz.files.forEach { f ->
+                zip.putNextEntry(ZipEntry("$uid/${f.name}")); f.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+            }
+        }
+        kmzDir.deleteRecursively()
+        return GeoJsonExport.Result(listOf(out), listOf(kmz.pointsPerFile.sum()), kmz.skippedNoGps)
+    }
+
+    /** @param contents pairs of (path inside the zip, display name) */
+    fun manifest(uid: String, name: String, contents: List<Pair<String, String>>): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
+        append("""<MissionPackageManifest version="2">""").append('\n')
+        append("  <Configuration>\n")
+        append("""    <Parameter name="uid" value="${KmzExport.esc(uid)}"/>""").append('\n')
+        append("""    <Parameter name="name" value="${KmzExport.esc(name)}"/>""").append('\n')
+        append("""    <Parameter name="onReceiveImport" value="true"/>""").append('\n')
+        append("""    <Parameter name="onReceiveDelete" value="false"/>""").append('\n')
+        append("  </Configuration>\n")
+        append("  <Contents>\n")
+        contents.forEach { (path, display) ->
+            append("""    <Content ignore="false" zipEntry="${KmzExport.esc(path)}">""").append('\n')
+            append("""      <Parameter name="name" value="${KmzExport.esc(display)}"/>""").append('\n')
+            append("""      <Parameter name="contentType" value="KML"/>""").append('\n')
+            append("    </Content>\n")
+        }
+        append("  </Contents>\n")
+        append("</MissionPackageManifest>\n")
+    }
+}

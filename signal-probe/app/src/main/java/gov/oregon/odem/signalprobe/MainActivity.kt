@@ -271,6 +271,7 @@ class MainActivity : Activity() {
         val options = arrayOf(
             "SARTopo / CalTopo map (GeoJSON)",
             "TAK / Google Earth map (KMZ)",
+            "TAK data package (all SIMs, ready to send over TAK)",
             "Raw data for analysis (ZIP)",
         )
         AlertDialog.Builder(this)
@@ -279,7 +280,8 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> exportMapPoints("GeoJSON") { dir -> GeoJsonExport.export(dir, File(cacheDir, "geojson")) }
                     1 -> exportMapPoints("KMZ") { dir -> KmzExport.export(dir, File(cacheDir, "kmz"), dotIcons()) }
-                    2 -> shareRaw()
+                    2 -> exportMapPoints("TAK data package") { dir -> TakPackageExport.export(dir, File(cacheDir, "tak"), dotIcons()) }
+                    3 -> shareRaw()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -326,6 +328,7 @@ class MainActivity : Activity() {
                 }
                 val counts = result.pointsPerFile.joinToString(", ")
                 Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
+                if (format.startsWith("TAK")) Toast.makeText(this, "In ATAK: Import Manager → Local SD → Download/SignalProbe", Toast.LENGTH_LONG).show()
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "*/*"
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))

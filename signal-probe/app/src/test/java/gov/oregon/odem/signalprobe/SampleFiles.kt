@@ -43,5 +43,6 @@ class SampleFiles {
         val icons = Band.entries.associateWith { File(iconDir, "${it.name.lowercase()}.png").readBytes() }
         GeoJsonExport.export(run, File(out))
         KmzExport.export(run, File(out), icons)
+        TakPackageExport.export(run, File(out), icons)
     }
 }
