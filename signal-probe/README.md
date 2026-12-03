@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.7.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.7.1.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -78,6 +78,10 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 **Settings** (top right):
 - Appearance: match the phone's light/dark setting (default), or force Light or Dark.
 - Keep screen on while the app is open. Recording continues with the screen off either way.
+
+## About
+
+**About** (top right) gives a short description of the app, its version, and the credit. The bottom of the main screen also shows "Created by Jon Lee", which opens https://jdlee77.github.io.
 
 ## Satellite (T-Satellite and similar)
 

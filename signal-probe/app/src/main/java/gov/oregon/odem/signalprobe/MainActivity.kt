@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,6 +27,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -46,7 +48,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * One screen, top to bottom:
- *   header (title, Settings) · one large Start/Stop button · live status card · every saved recording.
+ *   header (title, About, Settings) · one large Start/Stop button · live status card · every saved recording · credit line.
  * Start asks for an optional drive name. Tapping a recording offers its exports, Rename, and Delete.
  */
 class MainActivity : Activity() {
@@ -85,6 +87,9 @@ class MainActivity : Activity() {
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "About"; setOnClickListener { showAbout() }
+            })
+            addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
                 text = "Settings"; setOnClickListener { showSettings() }
             })
         }
@@ -117,6 +122,7 @@ class MainActivity : Activity() {
             addView(statusCard, spaced(8))
             addView(sectionLabel("RECORDINGS · tap one to export, rename, or delete"), spaced(24))
             addView(recordingsList, spaced(8))
+            addView(creditLine(), spaced(32))
         }
         val root = ScrollView(this).apply { addView(column) }
         // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
@@ -320,6 +326,50 @@ class MainActivity : Activity() {
         val core = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_PHONE_STATE)
         if (core.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start()
         else Toast.makeText(this, "Signal Probe needs precise location and phone permissions to read signal.", Toast.LENGTH_LONG).show()
+    }
+
+    // ---------- About ----------
+
+    private val creditUrl = "https://jdlee77.github.io"
+
+    /** "Created by Jon Lee", underlined, opening his GitHub page in the browser. */
+    private fun creditLine() = TextView(this).apply {
+        text = SpannableStringBuilder("Created by ").append("Jon Lee",
+            UnderlineSpan(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        textSize = 13f; alpha = 0.7f
+        gravity = Gravity.CENTER
+        setPadding(0, dp(8), 0, dp(8))
+        contentDescription = "Created by Jon Lee. Opens jdlee77.github.io"
+        setOnClickListener { openCredit() }
+    }
+
+    private fun openCredit() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(creditUrl))) }
+        catch (_: ActivityNotFoundException) { Toast.makeText(this, creditUrl, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun showAbout() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        fun para(t: String, size: Float = 15f) = TextView(this).apply { text = t; textSize = size; setLineSpacing(0f, 1.15f) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(para("Test build $version", 13f).apply { alpha = 0.65f })
+            addView(para("Signal Probe records what this phone reports about every radio, once a second, " +
+                "with GPS: cellular signal (RSRP, RSRQ, SINR), service status, network type, and satellite " +
+                "direct-to-cell (such as T-Satellite)."), spaced(12))
+            addView(para("It is the first step toward Oregon's cellular drive test app, which will map " +
+                "coverage along roads for emergency responders."), spaced(10))
+            addView(para("Drives stay on this phone until you export or delete them. Exports: SARTopo / " +
+                "CalTopo (GeoJSON), TAK and Google Earth (KMZ), TAK data package, and raw data (ZIP)."), spaced(10))
+            addView(para("Uses the H3 hexagon library by Uber (Apache 2.0 license).", 13f).apply { alpha = 0.65f }, spaced(10))
+            addView(creditLine().apply { gravity = Gravity.START; alpha = 1f; textSize = 15f }, spaced(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("About Signal Probe")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     // ---------- Settings ----------
