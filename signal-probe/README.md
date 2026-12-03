@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.2.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.3.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -43,6 +43,17 @@ Tap **Export map points (GeoJSON for SARTopo)**. You get one `.geojson` file per
 - Points are colored by signal (green, yellow, orange, red, purple for emergency only, black for no service, grey for 3G/2G or no reading).
 - A point is kept every 50 m, plus every time the color changes, so dead-zone edges are exact while the map stays light.
 - Each point's pop-up text lists time, carrier, network, status, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate property for ArcGIS.
+
+## View a drive in TAK or Google Earth (KMZ)
+
+Tap **Export for TAK / Google Earth (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
+
+- **ATAK:** open the Import Manager and choose the `.kmz`. It appears as an overlay.
+- Points are grouped into folders by color ("No service (30)", "Weak (…)" …), so you can show only the problem spots.
+- Tap a point for its readout. Every value also rides along as KML ExtendedData, which ArcGIS turns into attribute fields.
+- The colored dots are images inside the file, so they show the same in any viewer, offline.
+
+`../sample-exports/` has GeoJSON and KMZ files built from **made-up** readings, for trying imports before a real drive.
 
 ## Settings
 

@@ -20,8 +20,26 @@ object GeoJsonExport {
 
     data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int)
 
+    /** One SIM's map points, already thinned. Each feature's "properties" hold every value. */
+    class Layer(val slot: Int, val carrier: String, val features: JSONArray)
+    class Collected(val layers: List<Layer>, val skippedNoGps: Int)
+
     fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
         outDir.mkdirs()
+        val c = collect(runDir, minSpacingM)
+        val files = c.layers.map { layer ->
+            File(outDir, "${baseName(runDir, layer)}.geojson").apply {
+                writeText(JSONObject().put("type", "FeatureCollection").put("features", layer.features).toString())
+            }
+        }
+        return Result(files, c.layers.map { it.features.length() }, c.skippedNoGps)
+    }
+
+    /** File name shared by every export format, without extension. */
+    fun baseName(runDir: File, layer: Layer) = "SignalProbe-${runDir.name}-SIM${layer.slot + 1}-${safe(layer.carrier)}"
+
+    /** Reads ticks.jsonl into per-SIM point layers, used by both the GeoJSON and KMZ exports. */
+    fun collect(runDir: File, minSpacingM: Double = 50.0): Collected {
         val bySim = linkedMapOf<Int, SimLayer>()   // key: SIM slot
         var skippedNoGps = 0
 
@@ -39,14 +57,7 @@ object GeoJsonExport {
                 layer.offer(f, lat, lon, minSpacingM)
             }
         }
-
-        val files = bySim.values.map { layer ->
-            val name = "SignalProbe-${runDir.name}-SIM${layer.slot + 1}-${safe(layer.carrier)}.geojson"
-            File(outDir, name).apply {
-                writeText(JSONObject().put("type", "FeatureCollection").put("features", layer.features).toString())
-            }
-        }
-        return Result(files, bySim.values.map { it.features.length() }, skippedNoGps)
+        return Collected(bySim.values.map { Layer(it.slot, it.carrier, it.features) }, skippedNoGps)
     }
 
     private class SimLayer(val slot: Int, val carrier: String) {
@@ -76,7 +87,9 @@ object GeoJsonExport {
         }
         val c = ColorBand.classify(state, lte.int("rsrp"), nr.int("ssRsrp")) ?: return null
         val satellite = service?.optBoolean("nonTerrestrial", false) == true
-        val network = networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
+        // With no service, the last-seen network type would be misleading.
+        val network = if (c.status == ServiceStatus.NO_SERVICE) "None"
+            else networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
         val carrier = service?.optString("operator").orEmpty().ifEmpty { sub.optString("carrier") }
 
         val p = JSONObject()

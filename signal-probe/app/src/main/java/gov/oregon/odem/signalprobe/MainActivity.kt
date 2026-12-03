@@ -5,7 +5,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.UiModeManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.net.Uri
 import android.view.Gravity
 import android.content.ContentValues
@@ -25,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -51,7 +55,14 @@ class MainActivity : Activity() {
         startBtn = coloredButton("Start recording", GREEN) { start() }
         stopBtn = coloredButton("Stop", RED) { ProbeService.stop(this@MainActivity) }
         val shareBtn = Button(this).apply { text = "Share last recording (raw data)"; setOnClickListener { share() } }
-        val geoBtn = Button(this).apply { text = "Export map points (GeoJSON for SARTopo)"; setOnClickListener { exportGeoJson() } }
+        val geoBtn = Button(this).apply {
+            text = "Export map points (GeoJSON for SARTopo)"
+            setOnClickListener { exportMapPoints("GeoJSON") { dir -> GeoJsonExport.export(dir, File(cacheDir, "geojson")) } }
+        }
+        val kmzBtn = Button(this).apply {
+            text = "Export for TAK / Google Earth (KMZ)"
+            setOnClickListener { exportMapPoints("KMZ") { dir -> KmzExport.export(dir, File(cacheDir, "kmz"), dotIcons()) } }
+        }
         val keepOn = CheckBox(this).apply {
             text = "Keep screen on while recording"
             setOnCheckedChangeListener { _, on ->
@@ -80,7 +91,7 @@ class MainActivity : Activity() {
                 text = "Test build. Records what this phone reports about every SIM, " +
                     "satellite, and GPS. Try one drive with the screen on and one with it off."
             })
-            addView(startBtn); addView(stopBtn); addView(shareBtn); addView(geoBtn); addView(keepOn); addView(readout)
+            addView(startBtn); addView(stopBtn); addView(shareBtn); addView(geoBtn); addView(kmzBtn); addView(keepOn); addView(readout)
         }
         val root = ScrollView(this).apply { addView(column) }
         // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
@@ -185,13 +196,13 @@ class MainActivity : Activity() {
         }, "Send recording"))
     }
 
-    /** Writes one GeoJSON file per SIM into Downloads/SignalProbe and opens the share menu. */
-    private fun exportGeoJson() {
+    /** Builds one map file per SIM with [build], saves them to Downloads/SignalProbe, and opens the share menu. */
+    private fun exportMapPoints(format: String, build: (File) -> GeoJsonExport.Result) {
         if (ProbeState.running) { Toast.makeText(this, "Stop recording first.", Toast.LENGTH_SHORT).show(); return }
         val dir = latestRun() ?: run { Toast.makeText(this, "No recording yet.", Toast.LENGTH_SHORT).show(); return }
-        Toast.makeText(this, "Building map points…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Building $format map points…", Toast.LENGTH_SHORT).show()
         Thread {
-            val result = try { GeoJsonExport.export(dir, File(cacheDir, "geojson")) } catch (t: Throwable) { null }
+            val result = try { build(dir) } catch (t: Throwable) { null }
             val uris = result?.files?.mapNotNull { f -> saveToDownloads(f, "application/octet-stream") }.orEmpty()
             ui.post {
                 if (result == null || uris.isEmpty()) {
@@ -199,15 +210,29 @@ class MainActivity : Activity() {
                     return@post
                 }
                 val counts = result.pointsPerFile.joinToString(", ")
-                Toast.makeText(this, "Saved ${uris.size} file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "*/*"
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe map points ${dir.name}")
+                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe $format map points ${dir.name}")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "Send map points"))
             }
         }.start()
+    }
+
+    /** A 32 px dot per color band, with a thin outline so black and yellow dots stay visible on any map. */
+    private fun dotIcons(): Map<Band, ByteArray> = Band.entries.associateWith { band ->
+        val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(band.hex) }
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 3f
+            color = if (band == Band.BLACK) Color.WHITE else Color.parseColor("#202020")
+        }
+        canvas.drawCircle(16f, 16f, 13f, fill)
+        canvas.drawCircle(16f, 16f, 13f, ring)
+        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     private fun latestRun(): File? = ProbeState.runDir
