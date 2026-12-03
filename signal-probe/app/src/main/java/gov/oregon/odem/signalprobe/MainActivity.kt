@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
@@ -57,12 +58,22 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             addView(TextView(this@MainActivity).apply {
-                text = "Signal Probe test build. Records what this phone reports about every SIM, " +
+                text = "Signal Probe"; textSize = 22f; setTypeface(typeface, Typeface.BOLD)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Test build. Records what this phone reports about every SIM, " +
                     "satellite, and GPS. Try one drive with the screen on and one with it off."
             })
             addView(startBtn); addView(stopBtn); addView(shareBtn); addView(keepOn); addView(readout)
         }
-        setContentView(ScrollView(this).apply { addView(column) })
+        val root = ScrollView(this).apply { addView(column) }
+        // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(root)
     }
 
     override fun onResume() { super.onResume(); ui.post(refresh) }
