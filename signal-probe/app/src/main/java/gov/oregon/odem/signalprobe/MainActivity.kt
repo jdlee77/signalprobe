@@ -21,6 +21,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
@@ -30,6 +31,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -39,23 +41,22 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
  * One screen, top to bottom:
- *   header (title, Settings) · one large Start/Stop button · live status card · last recording + Export.
- * Settings holds appearance and keep-screen-on; Export holds the three file formats.
+ *   header (title, Settings) · one large Start/Stop button · live status card · every saved recording.
+ * Start asks for an optional drive name. Tapping a recording offers its exports, Rename, and Delete.
  */
 class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var recordBtn: Button
     private lateinit var statusCard: TextView
-    private lateinit var lastRunText: TextView
-    private lateinit var exportBtn: Button
+    private lateinit var recordingsList: LinearLayout
+    /** Name typed at Start, held while Android asks for permissions. */
+    private var pendingName: String? = null
     private var shownRunning: Boolean? = null
 
     private val needed = buildList {
@@ -95,7 +96,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             minHeight = dp(64)
             stateListAnimator = null
-            setOnClickListener { if (ProbeState.running) ProbeService.stop(this@MainActivity) else start() }
+            setOnClickListener { if (ProbeState.running) ProbeService.stop(this@MainActivity) else askNameThenStart() }
         }
 
         statusCard = TextView(this).apply {
@@ -105,8 +106,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0x1F808080) }
         }
 
-        lastRunText = TextView(this).apply { textSize = 14f; alpha = 0.8f }
-        exportBtn = Button(this).apply { text = "Export or share…"; isAllCaps = false; setOnClickListener { showExportMenu() } }
+        recordingsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -115,9 +115,8 @@ class MainActivity : Activity() {
             addView(recordBtn, spaced(20))
             addView(sectionLabel("LIVE STATUS"), spaced(24))
             addView(statusCard, spaced(8))
-            addView(sectionLabel("LAST RECORDING"), spaced(24))
-            addView(lastRunText, spaced(6))
-            addView(exportBtn, spaced(8))
+            addView(sectionLabel("RECORDINGS · tap one to export, rename, or delete"), spaced(24))
+            addView(recordingsList, spaced(8))
         }
         val root = ScrollView(this).apply { addView(column) }
         // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
@@ -153,10 +152,9 @@ class MainActivity : Activity() {
                 shownRunning = running
                 recordBtn.text = if (running) "■  Stop recording" else "●  Start recording"
                 recordBtn.background = pill(if (running) RED else GREEN)
-                updateLastRun()
+                refreshRecordings()
             }
             statusCard.text = styledStatus(ProbeState.status)
-            exportBtn.isEnabled = !running
             ui.postDelayed(this, 1000)
         }
     }
@@ -182,30 +180,145 @@ class MainActivity : Activity() {
         return sb
     }
 
-    private fun updateLastRun() {
-        val dir = latestRun()
-        lastRunText.text = if (dir == null) "No recordings yet." else {
-            val started = try {
-                SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(dir.name)
-                    ?.let { SimpleDateFormat("EEE MMM d, h:mm a", Locale.US).format(it) } ?: dir.name
-            } catch (_: Exception) { dir.name }
-            val mb = dir.listFiles().orEmpty().sumOf { it.length() } / 1_048_576.0
-            "Started $started · ${"%.1f".format(mb)} MB" + if (ProbeState.running) " · recording now" else ""
+    // ---------- Recordings list ----------
+
+    private fun allRuns(): List<File> =
+        File(getExternalFilesDir(null), "runs").listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }.orEmpty()
+
+    /** Rebuilds the list off the main thread (counting a long drive's seconds reads its file). */
+    private fun refreshRecordings() {
+        val running = ProbeState.running
+        val current = ProbeState.runDir
+        Thread {
+            val rows = allRuns().map { dir ->
+                val live = running && dir == current
+                val mins = RunMeta.durationSec(dir).let { (it + 30) / 60 }
+                val mb = dir.listFiles().orEmpty().sumOf { it.length() } / 1_048_576.0
+                val detail = listOf(
+                    RunMeta.startedText(dir),
+                    if (live) "recording now" else "$mins min",
+                    "%.1f MB".format(mb),
+                ).joinToString(" · ")
+                Triple(dir, RunMeta.displayName(dir), detail) to live
+            }
+            ui.post {
+                recordingsList.removeAllViews()
+                if (rows.isEmpty()) {
+                    recordingsList.addView(TextView(this).apply { text = "No recordings yet."; alpha = 0.7f })
+                }
+                rows.forEach { (row, live) -> recordingsList.addView(recordingRow(row.first, row.second, row.third, live), spaced(8)) }
+            }
+        }.start()
+    }
+
+    private fun recordingRow(dir: File, name: String, detail: String, live: Boolean) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = RippleDrawable(
+            ColorStateList.valueOf(0x33808080),
+            GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0x1F808080) },
+            null,
+        )
+        addView(TextView(this@MainActivity).apply { text = name; textSize = 16f; setTypeface(typeface, Typeface.BOLD) })
+        addView(TextView(this@MainActivity).apply { text = detail; textSize = 13f; alpha = 0.7f })
+        isClickable = true
+        setOnClickListener {
+            if (live) Toast.makeText(this@MainActivity, "Stop recording first.", Toast.LENGTH_SHORT).show()
+            else showRecordingMenu(dir)
         }
+    }
+
+    private fun showRecordingMenu(dir: File) {
+        val options = arrayOf(
+            "Export: SARTopo / CalTopo map (GeoJSON)",
+            "Export: TAK / Google Earth map (KMZ)",
+            "Export: TAK data package (all SIMs)",
+            "Export: raw data for analysis (ZIP)",
+            "Rename",
+            "Delete",
+        )
+        AlertDialog.Builder(this)
+            .setTitle(RunMeta.displayName(dir))
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> exportMapPoints("GeoJSON", dir) { GeoJsonExport.export(it, File(cacheDir, "geojson")) }
+                    1 -> exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz"), dotIcons()) }
+                    2 -> exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak"), dotIcons()) }
+                    3 -> shareRaw(dir)
+                    4 -> rename(dir)
+                    5 -> confirmDelete(dir)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun nameField(initial: String?) = EditText(this).apply {
+        hint = "e.g. Hwy 20 Sweet Home to Sisters"
+        setText(initial.orEmpty())
+        setSingleLine()
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        setSelection(text.length)
+    }
+
+    private fun padded(v: View) = LinearLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(v, spaced(0)) }
+
+    private fun rename(dir: File) {
+        val meta = RunMeta.load(dir)
+        val field = nameField(meta.name)
+        AlertDialog.Builder(this)
+            .setTitle("Rename drive")
+            .setView(padded(field))
+            .setPositiveButton("Save") { _, _ ->
+                meta.copy(name = field.text.toString().trim().ifEmpty { null }).save(dir)
+                refreshRecordings()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmDelete(dir: File) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete \"${RunMeta.displayName(dir)}\"?")
+            .setMessage("This removes the recording from the phone. Files already exported to Downloads are kept.")
+            .setPositiveButton("Delete") { _, _ ->
+                dir.deleteRecursively()
+                if (ProbeState.runDir == dir) ProbeState.runDir = null
+                refreshRecordings()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---------- Recording ----------
 
+    /** Optional name first, then permissions, then recording. */
+    private fun askNameThenStart() {
+        val field = nameField(null)
+        AlertDialog.Builder(this)
+            .setTitle("Name this drive")
+            .setMessage("Optional. You can rename it later.")
+            .setView(padded(field))
+            .setPositiveButton("Start recording") { _, _ ->
+                pendingName = field.text.toString().trim().ifEmpty { null }
+                start()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun start() {
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
-        ProbeService.start(this)
+        ProbeService.start(this, pendingName)
+        shownRunning = null
+        ui.postDelayed({ refreshRecordings() }, 1500)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val core = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_PHONE_STATE)
-        if (core.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) ProbeService.start(this)
+        if (core.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start()
         else Toast.makeText(this, "Signal Probe needs precise location and phone permissions to read signal.", Toast.LENGTH_LONG).show()
     }
 
@@ -266,33 +379,10 @@ class MainActivity : Activity() {
 
     // ---------- Export ----------
 
-    private fun showExportMenu() {
-        if (latestRun() == null) { Toast.makeText(this, "No recording yet.", Toast.LENGTH_SHORT).show(); return }
-        val options = arrayOf(
-            "SARTopo / CalTopo map (GeoJSON)",
-            "TAK / Google Earth map (KMZ)",
-            "TAK data package (all SIMs, ready to send over TAK)",
-            "Raw data for analysis (ZIP)",
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Export last recording")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> exportMapPoints("GeoJSON") { dir -> GeoJsonExport.export(dir, File(cacheDir, "geojson")) }
-                    1 -> exportMapPoints("KMZ") { dir -> KmzExport.export(dir, File(cacheDir, "kmz"), dotIcons()) }
-                    2 -> exportMapPoints("TAK data package") { dir -> TakPackageExport.export(dir, File(cacheDir, "tak"), dotIcons()) }
-                    3 -> shareRaw()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /** Zips the latest run into Downloads/SignalProbe and opens the share menu. */
-    private fun shareRaw() {
-        val dir = latestRun() ?: return
+    /** Zips a recording into Downloads/SignalProbe and opens the share menu. */
+    private fun shareRaw(dir: File) {
         Thread {
-            val zip = File(cacheDir, "SignalProbe-${dir.name}.zip")
+            val zip = File(cacheDir, "${GeoJsonExport.runBaseName(dir)}.zip")
             val uri = try {
                 ZipOutputStream(zip.outputStream()).use { out ->
                     dir.listFiles().orEmpty().forEach { f ->
@@ -307,7 +397,7 @@ class MainActivity : Activity() {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe recording ${dir.name}")
+                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe recording: ${RunMeta.displayName(dir)}")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "Send recording"))
             }
@@ -315,8 +405,7 @@ class MainActivity : Activity() {
     }
 
     /** Builds one map file per SIM with [build], saves them to Downloads/SignalProbe, and opens the share menu. */
-    private fun exportMapPoints(format: String, build: (File) -> GeoJsonExport.Result) {
-        val dir = latestRun() ?: return
+    private fun exportMapPoints(format: String, dir: File, build: (File) -> GeoJsonExport.Result) {
         Toast.makeText(this, "Building $format map points…", Toast.LENGTH_SHORT).show()
         Thread {
             val result = try { build(dir) } catch (t: Throwable) { null }
@@ -332,7 +421,7 @@ class MainActivity : Activity() {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "*/*"
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe $format map points ${dir.name}")
+                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe $format: ${RunMeta.displayName(dir)}")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "Send map points"))
             }
@@ -352,9 +441,6 @@ class MainActivity : Activity() {
         canvas.drawCircle(16f, 16f, 13f, ring)
         ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
-
-    private fun latestRun(): File? = ProbeState.runDir
-        ?: File(getExternalFilesDir(null), "runs").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
 
     private fun saveToDownloads(file: File, mime: String): Uri? {
         val values = ContentValues().apply {

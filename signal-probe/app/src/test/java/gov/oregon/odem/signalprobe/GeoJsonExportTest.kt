@@ -55,6 +55,7 @@ class GeoJsonExportTest {
         assertEquals("-85 dBm T-Mobile", p.getString("title"))
         assertEquals("LTE", p.getString("network"))
         assertEquals(60L, p.getLong("speedMph"))
+        assertEquals("Drive Thu Dec 3, 7:00 PM", p.getString("drive"))
 
         val firstNet = JSONObject(r.files[1].readText()).getJSONArray("features")
         assertEquals(Band.YELLOW.hex, firstNet.getJSONObject(0).getJSONObject("properties").getString("marker-color"))

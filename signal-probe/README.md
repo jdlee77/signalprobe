@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.6.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.7.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -34,11 +34,11 @@ One loop of 30–60 minutes per phone:
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-Then tap **Stop**, then **Export or share… → Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
+When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters"). Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
 ## View a drive on a map (SARTopo / CalTopo)
 
-Tap **Export or share… → SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
+Tap **tap the drive under Recordings → Export: SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
 
 - Points are colored by signal (green, yellow, orange, red, purple for emergency only, black for no service, grey for 3G/2G or no reading).
 - A point is kept every 50 m, plus every time the color changes, so dead-zone edges are exact while the map stays light.
@@ -46,7 +46,7 @@ Tap **Export or share… → SARTopo / CalTopo map (GeoJSON)**. You get one `.ge
 
 ## View a drive in TAK or Google Earth (KMZ)
 
-Tap **Export or share… → TAK / Google Earth map (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
+Tap **tap the drive under Recordings → Export: TAK / Google Earth map (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
 
 - **ATAK:** open the Import Manager and choose the `.kmz`. It appears as an overlay.
 - Points are grouped into folders by color ("No service (30)", "Weak (…)" …), so you can show only the problem spots.
@@ -57,11 +57,21 @@ Tap **Export or share… → TAK / Google Earth map (KMZ)**. You get one `.kmz` 
 
 ## Send a drive to TAK users (data package)
 
-Tap **Export or share… → TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every SIM's KMZ plus a TAK manifest.
+Tap **tap the drive under Recordings → Export: TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every SIM's KMZ plus a TAK manifest.
 
 - **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu.
 - **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server (e.g. ORTAK).
 - Exporting the same drive again gives the package the same ID, so TAK replaces the old copy instead of adding a duplicate.
+
+## Recordings
+
+Every drive stays on the phone until you delete it. The **Recordings** list shows each one (name, start time, length, size), newest first. Tap one to:
+
+- export it in any format (GeoJSON, KMZ, TAK data package, raw ZIP)
+- rename it
+- delete it (files already exported to Downloads are kept)
+
+The drive name appears in export file names, in each map point's pop-up, as a `drive` property on every point, and as the TAK data package's name. Renaming and re-exporting keeps the same TAK package ID, so TAK replaces the old copy.
 
 ## Settings
 

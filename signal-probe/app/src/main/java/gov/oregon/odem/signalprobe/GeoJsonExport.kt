@@ -36,12 +36,19 @@ object GeoJsonExport {
     }
 
     /** File name shared by every export format, without extension. */
-    fun baseName(runDir: File, layer: Layer) = "SignalProbe-${runDir.name}-SIM${layer.slot + 1}-${safe(layer.carrier)}"
+    fun baseName(runDir: File, layer: Layer) = "${runBaseName(runDir)}-SIM${layer.slot + 1}-${safe(layer.carrier)}"
+
+    /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
+    fun runBaseName(runDir: File): String {
+        val label = RunMeta.load(runDir).name?.let { RunMeta.safe(it) }?.takeIf { it.isNotEmpty() }
+        return if (label == null) "SignalProbe-${runDir.name}" else "SignalProbe-$label-${runDir.name}"
+    }
 
     /** Reads ticks.jsonl into per-SIM point layers, used by both the GeoJSON and KMZ exports. */
     fun collect(runDir: File, minSpacingM: Double = 50.0): Collected {
         val bySim = linkedMapOf<Int, SimLayer>()   // key: SIM slot
         var skippedNoGps = 0
+        val drive = RunMeta.displayName(runDir)
 
         File(runDir, "ticks.jsonl").forEachLine { line ->
             val tick = try { JSONObject(line) } catch (_: Exception) { return@forEachLine }
@@ -53,7 +60,7 @@ object GeoJsonExport {
                 val sub = subs.getJSONObject(i)
                 val slot = sub.optInt("slot")
                 val layer = bySim.getOrPut(slot) { SimLayer(slot, sub.optString("carrier", "SIM")) }
-                val f = feature(tick, sub, lat, lon) ?: continue
+                val f = feature(tick, sub, lat, lon, drive) ?: continue
                 layer.offer(f, lat, lon, minSpacingM)
             }
         }
@@ -75,7 +82,7 @@ object GeoJsonExport {
         }
     }
 
-    private fun feature(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double): JSONObject? {
+    private fun feature(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double, drive: String): JSONObject? {
         val service = sub.optJSONObject("service")
         val state = service?.let { if (it.has("state")) it.getInt("state") else null }
         var lte: JSONObject? = null; var nr: JSONObject? = null; var legacyRat: String? = null
@@ -94,6 +101,7 @@ object GeoJsonExport {
         val carrier = service?.optString("operator").orEmpty().ifEmpty { sub.optString("carrier") }
 
         val p = JSONObject()
+            .put("drive", drive)
             .put("time", tick.optString("time"))
             .put("sim", sub.optInt("slot") + 1)
             .put("carrier", carrier)
@@ -127,7 +135,7 @@ object GeoJsonExport {
         val dbm = c.value?.let { "$it dBm" } ?: c.status.label
         p.put("title", "${if (satellite) "SAT " else ""}$dbm $carrier")
         p.put("description", buildString {
-            append("${p.getString("time")}\n")
+            append("$drive\n${p.getString("time")}\n")
             append("SIM ${p.getInt("sim")}: $carrier, $network, ${p.getString("linkType")}\n")
             append("Status: ${c.status.label} (${c.band.label})\n")
             if (lte != null) append("LTE RSRP ${v(lte.int("rsrp"))}, RSRQ ${v(lte.int("rsrq"))}, SINR ${v(lte.int("rssnr"))}\n")

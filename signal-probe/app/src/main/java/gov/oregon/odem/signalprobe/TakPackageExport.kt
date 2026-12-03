@@ -17,7 +17,7 @@ import java.util.zip.ZipOutputStream
  *   <package uid>/SignalProbe-<run>-SIM2-<carrier>.kmz …
  *
  * The package uid is derived from the recording's name, so exporting the same drive again replaces
- * the earlier package in TAK instead of adding a duplicate.
+ * the earlier package in TAK instead of adding a duplicate, even after renaming the drive.
  */
 object TakPackageExport {
 
@@ -32,8 +32,9 @@ object TakPackageExport {
 
         val uid = packageUid(runDir)
         val sims = collected.layers.joinToString(", ") { "SIM ${it.slot + 1} ${it.carrier}" }
-        val name = "Signal Probe ${runDir.name} ($sims)"
-        val out = File(outDir, "SignalProbe-${runDir.name}-TAK.zip")
+        val label = RunMeta.load(runDir).name
+        val name = if (label != null) "$label ($sims)" else "Signal Probe ${runDir.name} ($sims)"
+        val out = File(outDir, "${GeoJsonExport.runBaseName(runDir)}-TAK.zip")
 
         ZipOutputStream(out.outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("MANIFEST/manifest.xml"))

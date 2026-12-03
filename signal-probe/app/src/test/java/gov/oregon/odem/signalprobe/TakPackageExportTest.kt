@@ -57,6 +57,21 @@ class TakPackageExportTest {
         }
     }
 
+    @Test fun namedDrivesUseTheirNameForPackageAndFiles() {
+        val run = tmp.newFolder("20261203-190000")
+        java.io.File(run, "ticks.jsonl").writeText((0..1).joinToString("\n") { tick(it) })
+        RunMeta("Hwy 20 Sweet Home", null).save(run)
+
+        val r = TakPackageExport.export(run, tmp.newFolder("out"), Band.entries.associateWith { byteArrayOf(1) })
+
+        assertEquals("SignalProbe-Hwy-20-Sweet-Home-20261203-190000-TAK.zip", r.files[0].name)
+        ZipFile(r.files[0]).use { zip ->
+            val xml = zip.getInputStream(zip.getEntry("MANIFEST/manifest.xml")).reader().readText()
+            assertTrue(xml.contains("value=\"Hwy 20 Sweet Home (SIM 1 AT&amp;T, SIM 2 FirstNet)\""))
+            assertTrue(zip.entries().toList().any { it.name.endsWith("/SignalProbe-Hwy-20-Sweet-Home-20261203-190000-SIM1-AT-T.kmz") })
+        }
+    }
+
     @Test fun sameRecordingAlwaysGetsTheSamePackageId() {
         val a = TakPackageExport.packageUid(java.io.File("/x/20261203-190000"))
         val b = TakPackageExport.packageUid(java.io.File("/y/20261203-190000"))
