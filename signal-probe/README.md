@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.3.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.4.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -28,17 +28,17 @@ The build is signed with a test key. If a later version won't install over this 
 
 One loop of 30–60 minutes per phone:
 
-- **First 15 minutes: screen on.** Check "Keep screen on". Watch that the readout updates.
+- **First 15 minutes: screen on.** Turn on Settings → "Keep screen on". Watch that the readout updates.
 - **Rest of the drive: screen off.** Lock the phone. A notification stays visible.
 - Include at least one known weak spot or dead zone.
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-Then tap **Stop**, then **Share last recording (raw data)**. The zip is also saved in `Downloads/SignalProbe`.
+Then tap **Stop**, then **Export or share… → Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
 ## View a drive on a map (SARTopo / CalTopo)
 
-Tap **Export map points (GeoJSON for SARTopo)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
+Tap **Export or share… → SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
 
 - Points are colored by signal (green, yellow, orange, red, purple for emergency only, black for no service, grey for 3G/2G or no reading).
 - A point is kept every 50 m, plus every time the color changes, so dead-zone edges are exact while the map stays light.
@@ -46,7 +46,7 @@ Tap **Export map points (GeoJSON for SARTopo)**. You get one `.geojson` file per
 
 ## View a drive in TAK or Google Earth (KMZ)
 
-Tap **Export for TAK / Google Earth (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
+Tap **Export or share… → TAK / Google Earth map (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
 
 - **ATAK:** open the Import Manager and choose the `.kmz`. It appears as an overlay.
 - Points are grouped into folders by color ("No service (30)", "Weak (…)" …), so you can show only the problem spots.
@@ -57,7 +57,21 @@ Tap **Export for TAK / Google Earth (KMZ)**. You get one `.kmz` file per SIM, wi
 
 ## Settings
 
-**Settings** (top right) → Appearance: match the phone's light/dark setting (default), or force Light or Dark.
+**Settings** (top right):
+- Appearance: match the phone's light/dark setting (default), or force Light or Dark.
+- Keep screen on while the app is open. Recording continues with the screen off either way.
+
+## Satellite (T-Satellite and similar)
+
+Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roams onto the satellite network. Each SIM is checked three ways every second, and all three results are recorded:
+
+| Check | Needs | Shows as |
+|---|---|---|
+| Android's satellite flag | Android 15+ | `subs[].satellite.checks.androidFlag` |
+| Network registration's satellite flag | Android 15+ | `subs[].satellite.checks.registrationFlag` |
+| Network name contains SpaceX / Starlink / T-Sat / Skylo / satellite | any | `subs[].satellite.checks.nameMatch` |
+
+Two phone-wide checks are also recorded: a satellite **data network** (`satelliteNetwork`, Android 15+) and whether the **satellite modem** is switched on (`satelliteModemEnabled`, Android 16+).
 
 ## Output files
 

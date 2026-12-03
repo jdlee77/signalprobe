@@ -10,6 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.location.GnssStatus
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -43,7 +47,7 @@ import java.util.concurrent.Executors
 object ProbeState {
     @Volatile var running = false
     @Volatile var runDir: File? = null
-    @Volatile var status = "Not recording."
+    @Volatile var status = "Not recording. Tap Start to begin."
 }
 
 /**
@@ -141,6 +145,10 @@ class ProbeService : Service() {
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
         lm.registerGnssStatusCallback(mainExecutor, gnssCallback)
         startSatelliteWatch()
+        try {
+            getSystemService(ConnectivityManager::class.java)
+                .registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), netCallback, main)
+        } catch (t: Throwable) { event("networkWatchError", JSONObject().put("detail", t.toString())) }
 
         main.post(tick)
         main.post(dataCheck)
@@ -207,18 +215,49 @@ class ProbeService : Service() {
             try { o.put("signal", Dump.signal(tm.signalStrength)) } catch (t: Throwable) { o.put("signalError", t.toString()) }
             try { o.put("service", Dump.service(tm.serviceState)) } catch (t: Throwable) { o.put("serviceError", t.toString()) }
             o.put("display", Dump.display(display))
+            val sat = satellite()
+            o.put("satellite", JSONObject().put("connected", sat.first.connected)
+                .put("detectedBy", sat.first.detectedBy ?: JSONObject.NULL).put("checks", sat.second))
             o.put("signalCallbackAgeMs", if (lastSignalCb == 0L) JSONObject.NULL else now - lastSignalCb)
             o.put("cellCallbackAgeMs", if (lastCellsCb == 0L) JSONObject.NULL else now - lastCellsCb)
             return o
         }
 
+        /** Checks this SIM three ways for a satellite connection; see Satellite.kt. */
+        fun satellite(): Pair<Satellite.Verdict, JSONObject> {
+            val ss = try { tm.serviceState } catch (t: Throwable) { null }
+            var androidFlag: Boolean? = null
+            var regFlag: Boolean? = null
+            if (Build.VERSION.SDK_INT >= 35 && ss != null) {
+                androidFlag = try { ss.isUsingNonTerrestrialNetwork } catch (t: Throwable) { null }
+                regFlag = try { ss.networkRegistrationInfoList.any { it.isNonTerrestrialNetwork } } catch (t: Throwable) { null }
+            }
+            val name = Satellite.nameMatch(ss?.operatorAlphaLong, ss?.operatorAlphaShort, carrier)
+            val checks = JSONObject()
+                .put("androidFlag", androidFlag ?: JSONObject.NULL)
+                .put("registrationFlag", regFlag ?: JSONObject.NULL)
+                .put("networkName", ss?.operatorAlphaLong ?: JSONObject.NULL)
+                .put("plmn", ss?.operatorNumeric ?: JSONObject.NULL)
+                .put("nameMatch", name ?: JSONObject.NULL)
+            return Satellite.decide(androidFlag, regFlag, name) to checks
+        }
+
+        /** The SIM's block in the live readout. */
         fun headline(): String {
-            val state = try { tm.serviceState?.state?.let { Dump.stateName(it) } ?: "?" } catch (t: Throwable) { "?" }
-            val ntn = try {
-                if (Build.VERSION.SDK_INT >= 35 && tm.serviceState?.isUsingNonTerrestrialNetwork == true) "  SATELLITE" else ""
-            } catch (t: Throwable) { "" }
-            val sig = try { Dump.headline(tm.signalStrength) } catch (t: Throwable) { "?" }
-            return "SIM ${slot + 1} $carrier: $state$ntn\n  $sig\n  modem updates: signal $signalCbCount, cells $cellsCbCount"
+            val ss = try { tm.serviceState } catch (t: Throwable) { null }
+            val state = ss?.state?.let { Dump.stateName(it) } ?: "Unknown"
+            val sig = try { tm.signalStrength } catch (t: Throwable) { null }
+            val hasNr = sig?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthNr } == true
+            val hasLte = sig?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthLte } == true
+            val network = GeoJsonExport.networkLabel(Dump.display(display), hasNr, hasLte, null)
+            val (verdict, _) = satellite()
+            val satLine = when {
+                verdict.connected -> "Satellite: CONNECTED (${verdict.detectedBy})"
+                Build.VERSION.SDK_INT >= 35 -> "Satellite: not connected"
+                else -> "Satellite: not connected (name check only; Android 15+ checks directly)"
+            }
+            val name = ss?.operatorAlphaLong?.takeIf { it.isNotBlank() } ?: carrier
+            return "SIM ${slot + 1} · $name\n$state · $network\n${Dump.headline(sig)}\n$satLine"
         }
     }
 
@@ -232,6 +271,34 @@ class ProbeService : Service() {
             for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) { used++; cn0 += status.getCn0DbHz(i) }
             gnss = JSONObject().put("visible", status.satelliteCount).put("used", used)
                 .put("meanCn0Used", if (used > 0) cn0 / used else JSONObject.NULL)
+        }
+    }
+
+    // ---------- Satellite data networks (Android 15+) ----------
+
+    private val satNetworks = mutableSetOf<String>()
+    private val lastNetDesc = mutableMapOf<String, String>()
+
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val key = network.toString()
+            val sat = Build.VERSION.SDK_INT >= 35 && caps.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)
+            if (sat) satNetworks += key else satNetworks -= key
+            val transports = listOf(0 to "cellular", 1 to "wifi", 2 to "bluetooth", 3 to "ethernet", 4 to "vpn",
+                8 to "usb", 10 to "satellite").filter { caps.hasTransport(it.first) }.joinToString(",") { it.second }
+            val constrained = if (Build.VERSION.SDK_INT >= 36)
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED) else null
+            val desc = "$transports|$constrained"
+            if (lastNetDesc[key] != desc) {
+                lastNetDesc[key] = desc
+                event("network", JSONObject().put("network", key).put("transports", transports)
+                    .put("satellite", sat).put("bandwidthConstrained", constrained ?: JSONObject.NULL))
+            }
+        }
+        override fun onLost(network: Network) {
+            val key = network.toString()
+            satNetworks -= key; lastNetDesc -= key
+            event("networkLost", JSONObject().put("network", key))
         }
     }
 
@@ -288,6 +355,7 @@ class ProbeService : Service() {
             }
             rec.put("gnss", gnss)
             rec.put("satelliteModemEnabled", satEnabled)
+            rec.put("satelliteNetwork", if (Build.VERSION.SDK_INT >= 35) satNetworks.isNotEmpty() else JSONObject.NULL)
 
             rec.put("subs", JSONArray(subs.map { it.snapshot(now) }))
             try {
@@ -302,17 +370,21 @@ class ProbeService : Service() {
             if (tickCount % 5 == 0) subs.forEach { it.requestRefresh() }
 
             val text = buildString {
-                append("Recording: ${tickCount}s, $eventCount modem events\n\n")
                 subs.forEach { append(it.headline()).append("\n\n") }
                 if (subs.isEmpty()) append("No active SIMs found.\n\n")
-                append(if (loc == null) "GPS: waiting for fix" else "GPS: ±${loc.accuracy.toInt()} m, ${gnss?.optInt("used") ?: "?"} satellites")
+                append(if (loc == null) "GPS: waiting for a fix" else "GPS: ±${loc.accuracy.toInt()} m · ${gnss?.optInt("used") ?: "?"} satellites")
+                append("\nSatellite data network: ")
+                append(if (Build.VERSION.SDK_INT < 35) "not reported (needs Android 15)" else if (satNetworks.isEmpty()) "none" else "DETECTED")
+                append("\nSatellite modem: ")
+                append(when (satEnabled) { null -> "not reported (needs Android 16)"; true -> "ON"; false -> "off" })
                 append("\nHexagon library: ${if (h3 != null) "OK" else "FAILED ($h3Error)"}")
-                append("\nSatellite modem: ${when (satEnabled) { null -> "not reported (needs Android 16)"; true -> "ON"; false -> "off" }}")
+                val secs = tickCount
+                append("\n\nRecording ${"%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)} · $eventCount modem updates")
             }
             ProbeState.status = text
             if (tickCount % 5 == 0) {
                 getSystemService(NotificationManager::class.java)
-                    .notify(NOTIF_ID, notification(subs.joinToString(" | ") { "SIM ${it.slot + 1}: " + it.headline().lines()[1].trim() }))
+                    .notify(NOTIF_ID, notification(subs.joinToString(" | ") { "SIM ${it.slot + 1}: " + it.headline().lines()[2].trim() }))
             }
             main.postDelayed(this, 1000L - (SystemClock.elapsedRealtime() - now))
         }
@@ -367,6 +439,11 @@ class ProbeService : Service() {
             .put("activeModems", tmBase.activeModemCount)
             .put("defaultDataSubId", SubscriptionManager.getDefaultDataSubscriptionId())
             .put("hexLibrary", if (h3 != null) "loaded" else "failed: $h3Error")
+            .put("satelliteChecksAvailable", JSONObject()
+                .put("androidFlag", Build.VERSION.SDK_INT >= 35)
+                .put("satelliteDataNetwork", Build.VERSION.SDK_INT >= 35)
+                .put("satelliteModemState", Build.VERSION.SDK_INT >= 36)
+                .put("networkName", true))
         o.put("sims", JSONArray(infos.map {
             JSONObject().put("subId", it.subscriptionId).put("slot", it.simSlotIndex)
                 .put("carrier", it.carrierName?.toString()).put("displayName", it.displayName?.toString())
@@ -384,9 +461,10 @@ class ProbeService : Service() {
             subs.forEach { try { it.stop() } catch (_: Throwable) {} }
             try { lm.removeUpdates(locListener); lm.unregisterGnssStatusCallback(gnssCallback) } catch (_: Throwable) {}
             stopSatelliteWatch()
+            try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) } catch (_: Throwable) {}
             try { ticks.close(); events.close() } catch (_: Throwable) {}
             if (wake.isHeld) wake.release()
-            ProbeState.status = "Stopped after ${tickCount}s. Tap Share to send the recording."
+            ProbeState.status = "Stopped after ${tickCount / 60} min ${tickCount % 60} s. Use Export below to share it."
         }
         net.shutdown()
         super.onDestroy()

@@ -86,7 +86,8 @@ object GeoJsonExport {
             }
         }
         val c = ColorBand.classify(state, lte.int("rsrp"), nr.int("ssRsrp")) ?: return null
-        val satellite = service?.optBoolean("nonTerrestrial", false) == true
+        val satObj = sub.optJSONObject("satellite")
+        val satellite = satObj?.optBoolean("connected", false) == true || service?.optBoolean("nonTerrestrial", false) == true
         // With no service, the last-seen network type would be misleading.
         val network = if (c.status == ServiceStatus.NO_SERVICE) "None"
             else networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
@@ -98,6 +99,8 @@ object GeoJsonExport {
             .put("carrier", carrier)
             .put("network", network)
             .put("linkType", if (satellite) "Satellite" else "Terrestrial")
+            .put("satelliteDetectedBy", satObj?.optString("detectedBy")?.takeIf { satellite && it.isNotEmpty() && it != "null" }
+                ?: if (satellite) "Android flag" else JSONObject.NULL)
             .put("serviceStatus", c.status.label)
             .put("colorBand", c.band.label)
             .put("signalMetric", c.metric ?: JSONObject.NULL)
@@ -137,7 +140,7 @@ object GeoJsonExport {
     }
 
     /** TelephonyManager network types: 13 LTE, 20 NR; display override 3 = 5G NSA, 5 = 5G+ / mmWave. */
-    private fun networkLabel(display: JSONObject?, hasNr: Boolean, hasLte: Boolean, legacy: String?): String {
+    fun networkLabel(display: JSONObject?, hasNr: Boolean, hasLte: Boolean, legacy: String?): String {
         val type = display?.optInt("networkType", 0) ?: 0
         val override = display?.optInt("override", 0) ?: 0
         return when {
