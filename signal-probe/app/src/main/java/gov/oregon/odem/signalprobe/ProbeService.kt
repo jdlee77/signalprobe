@@ -1,0 +1,405 @@
+package gov.oregon.odem.signalprobe
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.telephony.CellInfo
+import android.telephony.ServiceState
+import android.telephony.SignalStrength
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
+import android.telephony.TelephonyManager
+import com.uber.h3core.H3Core
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedWriter
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.Executors
+
+/** Shared between the service and the screen. Everything runs on the main thread except the data check. */
+object ProbeState {
+    @Volatile var running = false
+    @Volatile var runDir: File? = null
+    @Volatile var status = "Not recording."
+}
+
+/**
+ * Records, once per second, everything Android reports about each SIM's radio, plus GPS.
+ * Separately logs every callback the modem fires, which shows how often values really refresh.
+ *
+ * Output (in the run folder):
+ *   device.json  - phone model, Android version, SIMs, whether the hexagon library loaded
+ *   ticks.jsonl  - one line per second: location, per-SIM signal/service, all visible cells
+ *   events.jsonl - one line per modem callback, satellite change, or data check
+ */
+@SuppressLint("MissingPermission") // MainActivity grants permissions before starting the service.
+class ProbeService : Service() {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val net = Executors.newSingleThreadExecutor()
+    private lateinit var ticks: BufferedWriter
+    private lateinit var events: BufferedWriter
+    private lateinit var wake: PowerManager.WakeLock
+    private val t0 = SystemClock.elapsedRealtime()
+
+    private lateinit var tmBase: TelephonyManager
+    private lateinit var lm: LocationManager
+    private val subs = mutableListOf<Sub>()
+
+    private var h3: H3Core? = null
+    private var h3Error: String? = null
+
+    private var lastLoc: Location? = null
+    private var gnss: JSONObject? = null
+    private var satEnabled: Boolean? = null
+    private var satListener: Any? = null
+    @Volatile private var lastCheck: JSONObject? = null
+    private var tickCount = 0
+    private var eventCount = 0
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ProbeState.running) return START_STICKY
+        startForegroundNow()
+        try {
+            begin()
+        } catch (t: Throwable) {
+            ProbeState.status = "Could not start recording: $t"
+            stopSelf()
+        }
+        return START_STICKY
+    }
+
+    private fun startForegroundNow() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Recording", NotificationManager.IMPORTANCE_LOW))
+        startForeground(NOTIF_ID, notification("Starting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+    }
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("Signal Probe recording")
+            .setContentText(text)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    private fun begin() {
+        ProbeState.running = true
+        wake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SignalProbe:record").apply { acquire(12 * 60 * 60 * 1000L) } // 12 h cap
+
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val dir = File(getExternalFilesDir(null), "runs/$stamp").apply { mkdirs() }
+        ProbeState.runDir = dir
+        ticks = File(dir, "ticks.jsonl").bufferedWriter()
+        events = File(dir, "events.jsonl").bufferedWriter()
+
+        // Native library packaged in the APK; fall back to the jar's own loader if that fails.
+        try { h3 = H3Core.newSystemInstance() } catch (t: Throwable) {
+            try { h3 = H3Core.newInstance() } catch (t2: Throwable) { h3Error = "$t / $t2" }
+        }
+
+        tmBase = getSystemService(TelephonyManager::class.java)
+        lm = getSystemService(LocationManager::class.java)
+
+        val sm = getSystemService(SubscriptionManager::class.java)
+        val infos = sm.activeSubscriptionInfoList.orEmpty()
+        infos.forEach { info ->
+            subs += Sub(info.subscriptionId, info.simSlotIndex, info.carrierName?.toString() ?: "?").also { it.start() }
+        }
+
+        File(dir, "device.json").writeText(deviceInfo(infos).toString(2))
+
+        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
+        lm.registerGnssStatusCallback(mainExecutor, gnssCallback)
+        startSatelliteWatch()
+
+        main.post(tick)
+        main.post(dataCheck)
+    }
+
+    // ---------- Per-SIM watcher ----------
+
+    private inner class Sub(val subId: Int, val slot: Int, val carrier: String) {
+        val tm: TelephonyManager = tmBase.createForSubscriptionId(subId)
+        var display: TelephonyDisplayInfo? = null
+        var lastSignalCb = 0L
+        var lastCellsCb = 0L
+        var signalCbCount = 0
+        var cellsCbCount = 0
+
+        private val cb = object : TelephonyCallback(),
+            TelephonyCallback.SignalStrengthsListener,
+            TelephonyCallback.CellInfoListener,
+            TelephonyCallback.ServiceStateListener,
+            TelephonyCallback.DisplayInfoListener {
+
+            override fun onSignalStrengthsChanged(ss: SignalStrength) {
+                lastSignalCb = SystemClock.elapsedRealtime(); signalCbCount++
+                event("signal", JSONObject().put("slot", slot).put("signal", Dump.signal(ss)))
+            }
+            override fun onCellInfoChanged(cells: MutableList<CellInfo>) {
+                lastCellsCb = SystemClock.elapsedRealtime(); cellsCbCount++
+                event("cellInfo", JSONObject().put("slot", slot).put("count", cells.size)
+                    .put("registered", JSONArray(cells.filter { it.isRegistered }.map { Dump.cell(it) })))
+            }
+            override fun onServiceStateChanged(s: ServiceState) {
+                event("service", JSONObject().put("slot", slot).put("service", Dump.service(s)))
+            }
+            override fun onDisplayInfoChanged(d: TelephonyDisplayInfo) {
+                display = d
+                event("display", JSONObject().put("slot", slot).put("display", Dump.display(d)))
+            }
+        }
+
+        fun start() = tm.registerTelephonyCallback(mainExecutor, cb)
+        fun stop() = tm.unregisterTelephonyCallback(cb)
+
+        /** Ask the modem for fresh cell info; the reply time shows how Android throttles this. */
+        fun requestRefresh() {
+            val asked = SystemClock.elapsedRealtime()
+            try {
+                tm.requestCellInfoUpdate(mainExecutor, object : TelephonyManager.CellInfoCallback() {
+                    override fun onCellInfo(cells: MutableList<CellInfo>) {
+                        event("refreshReply", JSONObject().put("slot", slot)
+                            .put("waitMs", SystemClock.elapsedRealtime() - asked).put("count", cells.size)
+                            .put("newestAgeMs", cells.minOfOrNull { SystemClock.elapsedRealtime() - it.timestampMillis }))
+                    }
+                    override fun onError(errorCode: Int, detail: Throwable?) {
+                        event("refreshError", JSONObject().put("slot", slot).put("code", errorCode).put("detail", detail?.toString()))
+                    }
+                })
+            } catch (t: Throwable) {
+                event("refreshError", JSONObject().put("slot", slot).put("detail", t.toString()))
+            }
+        }
+
+        fun snapshot(now: Long): JSONObject {
+            val o = JSONObject().put("subId", subId).put("slot", slot).put("carrier", carrier)
+            try { o.put("signal", Dump.signal(tm.signalStrength)) } catch (t: Throwable) { o.put("signalError", t.toString()) }
+            try { o.put("service", Dump.service(tm.serviceState)) } catch (t: Throwable) { o.put("serviceError", t.toString()) }
+            o.put("display", Dump.display(display))
+            o.put("signalCallbackAgeMs", if (lastSignalCb == 0L) JSONObject.NULL else now - lastSignalCb)
+            o.put("cellCallbackAgeMs", if (lastCellsCb == 0L) JSONObject.NULL else now - lastCellsCb)
+            return o
+        }
+
+        fun headline(): String {
+            val state = try { tm.serviceState?.state?.let { Dump.stateName(it) } ?: "?" } catch (t: Throwable) { "?" }
+            val ntn = try {
+                if (Build.VERSION.SDK_INT >= 35 && tm.serviceState?.isUsingNonTerrestrialNetwork == true) "  SATELLITE" else ""
+            } catch (t: Throwable) { "" }
+            val sig = try { Dump.headline(tm.signalStrength) } catch (t: Throwable) { "?" }
+            return "SIM ${slot + 1} $carrier: $state$ntn\n  $sig\n  modem updates: signal $signalCbCount, cells $cellsCbCount"
+        }
+    }
+
+    // ---------- Location ----------
+
+    private val locListener = LocationListener { lastLoc = it }
+
+    private val gnssCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            var used = 0; var cn0 = 0.0
+            for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) { used++; cn0 += status.getCn0DbHz(i) }
+            gnss = JSONObject().put("visible", status.satelliteCount).put("used", used)
+                .put("meanCn0Used", if (used > 0) cn0 / used else JSONObject.NULL)
+        }
+    }
+
+    // ---------- Satellite modem (Android 16+) ----------
+
+    private fun startSatelliteWatch() {
+        if (Build.VERSION.SDK_INT < 36) { satEnabled = null; return }
+        try {
+            val satManager = getSystemService(android.telephony.satellite.SatelliteManager::class.java)
+            if (satManager == null) { event("satellite", JSONObject().put("available", false)); return }
+            val l = android.telephony.satellite.SatelliteStateChangeListener { enabled ->
+                satEnabled = enabled
+                event("satellite", JSONObject().put("modemEnabled", enabled))
+            }
+            satManager.registerStateChangeListener(mainExecutor, l)
+            satListener = l
+        } catch (t: Throwable) {
+            event("satellite", JSONObject().put("error", t.toString()))
+        }
+    }
+
+    private fun stopSatelliteWatch() {
+        if (Build.VERSION.SDK_INT < 36) return
+        val l = satListener as? android.telephony.satellite.SatelliteStateChangeListener ?: return
+        try { getSystemService(android.telephony.satellite.SatelliteManager::class.java)?.unregisterStateChangeListener(l) } catch (_: Throwable) {}
+    }
+
+    // ---------- The once-per-second record ----------
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!ProbeState.running) return
+            val now = SystemClock.elapsedRealtime()
+            val rec = JSONObject()
+                .put("time", iso(System.currentTimeMillis()))
+                .put("sinceStartMs", now - t0)
+                .put("screenOn", getSystemService(PowerManager::class.java).isInteractive)
+
+            val loc = lastLoc
+            if (loc != null) {
+                val l = JSONObject().put("lat", loc.latitude).put("lon", loc.longitude)
+                    .put("accuracyM", loc.accuracy).put("ageMs", (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000)
+                if (loc.hasSpeed()) l.put("speedMps", loc.speed)
+                if (loc.hasBearing()) l.put("bearing", loc.bearing)
+                if (loc.hasAltitude()) l.put("altM", loc.altitude)
+                rec.put("location", l)
+                h3?.let { core ->
+                    try {
+                        rec.put("hex", JSONObject()
+                            .put("road", core.latLngToCellAddress(loc.latitude, loc.longitude, 10))
+                            .put("town", core.latLngToCellAddress(loc.latitude, loc.longitude, 11)))
+                    } catch (t: Throwable) { rec.put("hexError", t.toString()) }
+                }
+            }
+            rec.put("gnss", gnss)
+            rec.put("satelliteModemEnabled", satEnabled)
+
+            rec.put("subs", JSONArray(subs.map { it.snapshot(now) }))
+            try {
+                rec.put("cells", JSONArray(tmBase.allCellInfo.orEmpty().map { Dump.cell(it) }))
+            } catch (t: Throwable) { rec.put("cellsError", t.toString()) }
+            lastCheck?.let { rec.put("dataCheck", it); lastCheck = null }
+
+            write(ticks, rec)
+            tickCount++
+
+            // Ask for fresh cell info every 5 s (Android rate-limits this; the events log shows by how much).
+            if (tickCount % 5 == 0) subs.forEach { it.requestRefresh() }
+
+            val text = buildString {
+                append("Recording: ${tickCount}s, $eventCount modem events\n\n")
+                subs.forEach { append(it.headline()).append("\n\n") }
+                if (subs.isEmpty()) append("No active SIMs found.\n\n")
+                append(if (loc == null) "GPS: waiting for fix" else "GPS: ±${loc.accuracy.toInt()} m, ${gnss?.optInt("used") ?: "?"} satellites")
+                append("\nHexagon library: ${if (h3 != null) "OK" else "FAILED ($h3Error)"}")
+                append("\nSatellite modem: ${when (satEnabled) { null -> "not reported (needs Android 16)"; true -> "ON"; false -> "off" }}")
+            }
+            ProbeState.status = text
+            if (tickCount % 5 == 0) {
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIF_ID, notification(subs.joinToString(" | ") { "SIM ${it.slot + 1}: " + it.headline().lines()[1].trim() }))
+            }
+            main.postDelayed(this, 1000L - (SystemClock.elapsedRealtime() - now))
+        }
+    }
+
+    // ---------- Data check every 30 s ----------
+
+    private val dataCheck = object : Runnable {
+        override fun run() {
+            if (!ProbeState.running) return
+            net.execute {
+                val start = SystemClock.elapsedRealtime()
+                val r = JSONObject()
+                try {
+                    val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+                    c.connectTimeout = 5000; c.readTimeout = 10000; c.useCaches = false
+                    val code = c.responseCode
+                    c.disconnect()
+                    r.put("ok", code == 204).put("code", code)
+                } catch (t: Throwable) {
+                    r.put("ok", false).put("error", t.javaClass.simpleName)
+                }
+                r.put("ms", SystemClock.elapsedRealtime() - start)
+                lastCheck = r
+                main.post { event("dataCheck", r) }
+            }
+            main.postDelayed(this, 30_000L)
+        }
+    }
+
+    // ---------- Output ----------
+
+    private fun event(type: String, body: JSONObject) {
+        if (!ProbeState.running) return
+        body.put("event", type).put("time", iso(System.currentTimeMillis()))
+            .put("sinceStartMs", SystemClock.elapsedRealtime() - t0)
+        write(events, body)
+        eventCount++
+    }
+
+    private fun write(w: BufferedWriter, o: JSONObject) {
+        try { w.write(o.toString()); w.newLine(); w.flush() } catch (_: Throwable) {}
+    }
+
+    private fun deviceInfo(infos: List<android.telephony.SubscriptionInfo>): JSONObject {
+        val o = JSONObject()
+            .put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("device", Build.DEVICE)
+            .put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+            .put("securityPatch", Build.VERSION.SECURITY_PATCH)
+            .put("probeVersion", packageManager.getPackageInfo(packageName, 0).versionName)
+            .put("startedAt", iso(System.currentTimeMillis()))
+            .put("activeModems", tmBase.activeModemCount)
+            .put("defaultDataSubId", SubscriptionManager.getDefaultDataSubscriptionId())
+            .put("hexLibrary", if (h3 != null) "loaded" else "failed: $h3Error")
+        o.put("sims", JSONArray(infos.map {
+            JSONObject().put("subId", it.subscriptionId).put("slot", it.simSlotIndex)
+                .put("carrier", it.carrierName?.toString()).put("displayName", it.displayName?.toString())
+                .put("mcc", it.mccString).put("mnc", it.mncString)
+                .put("eSim", it.isEmbedded).put("opportunistic", it.isOpportunistic)
+        }))
+        return o
+    }
+
+    override fun onDestroy() {
+        if (ProbeState.running) {
+            event("stop", JSONObject().put("ticks", tickCount))
+            ProbeState.running = false
+            main.removeCallbacksAndMessages(null)
+            subs.forEach { try { it.stop() } catch (_: Throwable) {} }
+            try { lm.removeUpdates(locListener); lm.unregisterGnssStatusCallback(gnssCallback) } catch (_: Throwable) {}
+            stopSatelliteWatch()
+            try { ticks.close(); events.close() } catch (_: Throwable) {}
+            if (wake.isHeld) wake.release()
+            ProbeState.status = "Stopped after ${tickCount}s. Tap Share to send the recording."
+        }
+        net.shutdown()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL = "recording"
+        private const val NOTIF_ID = 1
+
+        private val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        fun iso(ms: Long): String = synchronized(isoFmt) { isoFmt.format(Date(ms)) }
+
+        fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, ProbeService::class.java))
+        fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ProbeService::class.java))
+    }
+}

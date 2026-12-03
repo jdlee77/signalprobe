@@ -1,0 +1,53 @@
+# Signal Probe (M1 test app)
+
+A throwaway Android app that records everything a phone reports about its radios, so we learn what real ODEM phones can measure before building the drive test app. See `../docs/phase-1-plan.md`, milestone M1.
+
+It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
+
+## What it answers
+
+| Question | Where the answer shows up |
+|---|---|
+| Does T-Mobile's Starlink service look like a normal LTE cell? Does Android mark it as satellite? | `service.nonTerrestrial`, `registrations[].nonTerrestrial`, operator name, `satelliteModemEnabled` |
+| How out-of-date are the second SIM's values on a dual-SIM phone? | per-SIM `signal.ageMs`, `signalCallbackAgeMs`, and how many `signal` events each SIM fires |
+| How often does the modem really refresh, with the screen on and off? | timing of `signal` / `cellInfo` events vs. `screenOn`. `refreshReply.waitMs` shows how hard Android rate-limits refresh requests |
+| Which fields come back blank on this phone (RSRQ, SINR, band, cell ID…)? | `null` values in `ticks.jsonl` |
+| Does the hexagon (H3) library work on this phone? | `device.json` → `hexLibrary`, and `hex` on each tick |
+| Does data actually get through? | `dataCheck` every 30 s |
+
+## Install (sideload)
+
+1. Copy `SignalProbe-0.1.0.apk` to the phone, or download it on the phone.
+2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
+3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
+4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
+
+The build is signed with a test key. If a later version won't install over this one, uninstall Signal Probe first.
+
+## Field test
+
+One loop of 30–60 minutes per phone:
+
+- **First 15 minutes: screen on.** Check "Keep screen on". Watch that the readout updates.
+- **Rest of the drive: screen off.** Lock the phone. A notification stays visible.
+- Include at least one known weak spot or dead zone.
+- If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
+- Note roughly when and where you entered and left dead zones. Times are useful.
+
+Then tap **Stop**, then **Share last recording**. The zip is also saved in `Downloads/SignalProbe`.
+
+## Output files
+
+- `device.json`: phone model, Android version, SIMs, hexagon library status
+- `ticks.jsonl`: one line per second: GPS, per-SIM signal and service state, every visible cell
+- `events.jsonl`: one line per modem update, refresh request, satellite change, or data check
+
+Roughly 5–15 MB per hour, depending on how many cells are visible.
+
+## Build
+
+```bash
+./gradlew assembleDebug
+```
+
+Needs JDK 17+ and the Android SDK (platform 36). Output: `app/build/outputs/apk/debug/app-debug.apk`. Minimum Android 12.
