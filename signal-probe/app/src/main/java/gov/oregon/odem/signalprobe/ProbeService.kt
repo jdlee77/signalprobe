@@ -79,6 +79,8 @@ class ProbeService : Service() {
     private var lastLoc: Location? = null
     private var gnss: JSONObject? = null
     private var satEnabled: Boolean? = null
+    /** Why satEnabled is null, for the readout. */
+    private var satModemNote = "no report yet"
     private var satListener: Any? = null
     @Volatile private var lastCheck: JSONObject? = null
     private var tickCount = 0
@@ -163,6 +165,11 @@ class ProbeService : Service() {
         var lastCellsCb = 0L
         var signalCbCount = 0
         var cellsCbCount = 0
+        /** Android 17+ carrier-satellite reports; null on older phones or if registration failed. */
+        var ntn: NtnWatcher? = null
+        var ntnError: String? = null
+        /** The carrier's own name for its satellite network, from carrier settings (Android 16.1+). */
+        val satDisplayName: String? = carrierSatelliteName(subId)
 
         private val cb = object : TelephonyCallback(),
             TelephonyCallback.SignalStrengthsListener,
@@ -188,8 +195,23 @@ class ProbeService : Service() {
             }
         }
 
-        fun start() = tm.registerTelephonyCallback(mainExecutor, cb)
-        fun stop() = tm.unregisterTelephonyCallback(cb)
+        fun start() {
+            tm.registerTelephonyCallback(mainExecutor, cb)
+            if (Build.VERSION.SDK_INT >= 37) {
+                try {
+                    ntn = NtnWatcher(tm) { field, value ->
+                        event("carrierSatellite", JSONObject().put("slot", slot).put(field, value))
+                    }.also { it.start(mainExecutor) }
+                } catch (t: Throwable) {
+                    ntn = null; ntnError = t.toString()
+                    event("carrierSatellite", JSONObject().put("slot", slot).put("error", t.toString()))
+                }
+            }
+        }
+        fun stop() {
+            tm.unregisterTelephonyCallback(cb)
+            try { ntn?.stop() } catch (_: Throwable) {}
+        }
 
         /** Ask the modem for fresh cell info; the reply time shows how Android throttles this. */
         fun requestRefresh() {
@@ -233,13 +255,20 @@ class ProbeService : Service() {
                 regFlag = try { ss.networkRegistrationInfoList.any { it.isNonTerrestrialNetwork } } catch (t: Throwable) { null }
             }
             val name = Satellite.nameMatch(ss?.operatorAlphaLong, ss?.operatorAlphaShort, carrier)
+                ?: satDisplayName?.takeIf { it.isNotBlank() && it == ss?.operatorAlphaLong }
+            val w = ntn
             val checks = JSONObject()
+                .put("carrierSatelliteActive", w?.modeActive ?: JSONObject.NULL)
+                .put("carrierSatelliteEligible", w?.eligible ?: JSONObject.NULL)
+                .put("carrierSatelliteServices", w?.services?.let { JSONArray(it.toList()) } ?: JSONObject.NULL)
+                .put("carrierSatelliteSignalLevel", w?.signalLevel ?: JSONObject.NULL)
+                .put("carrierSatelliteName", satDisplayName ?: JSONObject.NULL)
                 .put("androidFlag", androidFlag ?: JSONObject.NULL)
                 .put("registrationFlag", regFlag ?: JSONObject.NULL)
                 .put("networkName", ss?.operatorAlphaLong ?: JSONObject.NULL)
                 .put("plmn", ss?.operatorNumeric ?: JSONObject.NULL)
                 .put("nameMatch", name ?: JSONObject.NULL)
-            return Satellite.decide(androidFlag, regFlag, name) to checks
+            return Satellite.decide(w?.modeActive, androidFlag, regFlag, name) to checks
         }
 
         /** The SIM's block in the live readout. */
@@ -251,8 +280,13 @@ class ProbeService : Service() {
             val hasLte = sig?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthLte } == true
             val network = GeoJsonExport.networkLabel(Dump.display(display), hasNr, hasLte, null)
             val (verdict, _) = satellite()
+            val w = ntn
             val satLine = when {
-                verdict.connected -> "Satellite: CONNECTED (${verdict.detectedBy})"
+                verdict.connected -> "Satellite: CONNECTED (${verdict.detectedBy})" +
+                    (w?.signalLevel?.let { ", signal ${NtnWatcher.levelName(it)}" } ?: "")
+                w?.eligible == true -> "Satellite: available here (no towers), not connected"
+                w != null -> "Satellite: not connected" + (satDisplayName?.let { " · carrier calls it \"$it\"" } ?: "")
+                Build.VERSION.SDK_INT >= 37 -> "Satellite: not connected (Android 17 satellite reports failed: $ntnError)"
                 Build.VERSION.SDK_INT >= 35 -> "Satellite: not connected"
                 else -> "Satellite: not connected (name check only; Android 15+ checks directly)"
             }
@@ -305,10 +339,13 @@ class ProbeService : Service() {
     // ---------- Satellite modem (Android 16+) ----------
 
     private fun startSatelliteWatch() {
-        if (Build.VERSION.SDK_INT < 36) { satEnabled = null; return }
+        if (Build.VERSION.SDK_INT < 36) { satModemNote = "not available before Android 16"; return }
         try {
             val satManager = getSystemService(android.telephony.satellite.SatelliteManager::class.java)
-            if (satManager == null) { event("satellite", JSONObject().put("available", false)); return }
+            if (satManager == null) {
+                satModemNote = "this phone doesn't offer it"
+                event("satellite", JSONObject().put("available", false)); return
+            }
             val l = android.telephony.satellite.SatelliteStateChangeListener { enabled ->
                 satEnabled = enabled
                 event("satellite", JSONObject().put("modemEnabled", enabled))
@@ -316,6 +353,7 @@ class ProbeService : Service() {
             satManager.registerStateChangeListener(mainExecutor, l)
             satListener = l
         } catch (t: Throwable) {
+            satModemNote = "error: ${t.javaClass.simpleName}"
             event("satellite", JSONObject().put("error", t.toString()))
         }
     }
@@ -370,13 +408,14 @@ class ProbeService : Service() {
             if (tickCount % 5 == 0) subs.forEach { it.requestRefresh() }
 
             val text = buildString {
+                append("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MODEL}\n\n")
                 subs.forEach { append(it.headline()).append("\n\n") }
                 if (subs.isEmpty()) append("No active SIMs found.\n\n")
                 append(if (loc == null) "GPS: waiting for a fix" else "GPS: ±${loc.accuracy.toInt()} m · ${gnss?.optInt("used") ?: "?"} satellites")
                 append("\nSatellite data network: ")
                 append(if (Build.VERSION.SDK_INT < 35) "not reported (needs Android 15)" else if (satNetworks.isEmpty()) "none" else "DETECTED")
                 append("\nSatellite modem: ")
-                append(when (satEnabled) { null -> "not reported (needs Android 16)"; true -> "ON"; false -> "off" })
+                append(when (satEnabled) { null -> satModemNote; true -> "ON"; false -> "off" })
                 append("\nHexagon library: ${if (h3 != null) "OK" else "FAILED ($h3Error)"}")
                 val secs = tickCount
                 append("\n\nRecording ${"%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)} · $eventCount modem updates")
@@ -429,6 +468,39 @@ class ProbeService : Service() {
         try { w.write(o.toString()); w.newLine(); w.flush() } catch (_: Throwable) {}
     }
 
+    /**
+     * Every carrier setting whose name mentions satellite or NTN, e.g. whether the carrier supports
+     * satellite at all, its satellite network codes, which apps may use satellite data. Read once per run.
+     */
+    private fun carrierSatelliteSettings(subId: Int): JSONObject {
+        val o = JSONObject()
+        try {
+            val bundle = getSystemService(android.telephony.CarrierConfigManager::class.java)?.getConfigForSubId(subId) ?: return o
+            bundle.keySet().filter { it.contains("satellite", true) || it.contains("ntn", true) }.sorted().forEach { k ->
+                @Suppress("DEPRECATION") o.put(k, jsonValue(bundle.get(k)))
+            }
+        } catch (t: Throwable) { o.put("error", t.toString()) }
+        return o
+    }
+
+    private fun jsonValue(v: Any?): Any = when (v) {
+        null -> JSONObject.NULL
+        is IntArray -> JSONArray(v.toList())
+        is LongArray -> JSONArray(v.toList())
+        is BooleanArray -> JSONArray(v.toList())
+        is Array<*> -> JSONArray(v.map { jsonValue(it) })
+        is android.os.PersistableBundle -> JSONObject().also { b ->
+            @Suppress("DEPRECATION") v.keySet().forEach { k -> b.put(k, jsonValue(v.get(k))) }
+        }
+        else -> v
+    }
+
+    private fun carrierSatelliteName(subId: Int): String? = try {
+        if (Build.VERSION.SDK_INT >= 36) getSystemService(android.telephony.CarrierConfigManager::class.java)
+            ?.getConfigForSubId(subId)?.getString("satellite_display_name_string")?.takeIf { it.isNotBlank() }
+        else null
+    } catch (t: Throwable) { null }
+
     private fun deviceInfo(infos: List<android.telephony.SubscriptionInfo>): JSONObject {
         val o = JSONObject()
             .put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("device", Build.DEVICE)
@@ -446,6 +518,8 @@ class ProbeService : Service() {
                 .put("networkName", true))
         o.put("sims", JSONArray(infos.map {
             JSONObject().put("subId", it.subscriptionId).put("slot", it.simSlotIndex)
+                .put("satelliteOnly", if (Build.VERSION.SDK_INT >= 35) it.isOnlyNonTerrestrialNetwork else JSONObject.NULL)
+                .put("carrierSatelliteSettings", carrierSatelliteSettings(it.subscriptionId))
                 .put("carrier", it.carrierName?.toString()).put("displayName", it.displayName?.toString())
                 .put("mcc", it.mccString).put("mnc", it.mncString)
                 .put("eSim", it.isEmbedded).put("opportunistic", it.isOpportunistic)

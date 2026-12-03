@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "gov.oregon.odem.signalprobe"
-    compileSdk = 36
+    compileSdk = 37      // Android 17 SDK: carrier-satellite listener
 
     defaultConfig {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.

@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.4.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.5.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -67,9 +67,12 @@ Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roam
 
 | Check | Needs | Shows as |
 |---|---|---|
+| Android's carrier-satellite report: active, available here, services, signal level 0–4 | Android 17+ | `subs[].satellite.checks.carrierSatellite*` |
 | Android's satellite flag | Android 15+ | `subs[].satellite.checks.androidFlag` |
 | Network registration's satellite flag | Android 15+ | `subs[].satellite.checks.registrationFlag` |
 | Network name contains SpaceX / Starlink / T-Sat / Skylo / satellite | any | `subs[].satellite.checks.nameMatch` |
+
+`device.json` also records each SIM's carrier satellite settings (every carrier setting that mentions satellite or NTN: whether satellite is supported, the satellite network codes, which apps may use satellite data).
 
 Two phone-wide checks are also recorded: a satellite **data network** (`satelliteNetwork`, Android 15+) and whether the **satellite modem** is switched on (`satelliteModemEnabled`, Android 16+).
 

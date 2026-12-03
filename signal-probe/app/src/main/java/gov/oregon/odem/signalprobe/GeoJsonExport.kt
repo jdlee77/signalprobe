@@ -101,6 +101,10 @@ object GeoJsonExport {
             .put("linkType", if (satellite) "Satellite" else "Terrestrial")
             .put("satelliteDetectedBy", satObj?.optString("detectedBy")?.takeIf { satellite && it.isNotEmpty() && it != "null" }
                 ?: if (satellite) "Android flag" else JSONObject.NULL)
+            .put("satelliteSignal", satObj?.optJSONObject("checks")?.let { ch ->
+                if (!satellite || ch.isNull("carrierSatelliteSignalLevel")) null
+                else NtnWatcher.levelName(ch.getInt("carrierSatelliteSignalLevel"))
+            } ?: JSONObject.NULL)
             .put("serviceStatus", c.status.label)
             .put("colorBand", c.band.label)
             .put("signalMetric", c.metric ?: JSONObject.NULL)

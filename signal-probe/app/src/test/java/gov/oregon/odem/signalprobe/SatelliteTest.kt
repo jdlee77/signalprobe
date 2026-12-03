@@ -16,10 +16,11 @@ class SatelliteTest {
         assertNull(Satellite.nameMatch("T-Mobile", "AT&T", "Verizon", "FirstNet", "Satsop Wireless".take(4), null))
     }
 
-    @Test fun androidFlagWinsThenRegistrationThenName() {
-        assertEquals("Android flag", Satellite.decide(true, true, "T-Mobile SpaceX").detectedBy)
-        assertEquals("Network registration flag", Satellite.decide(false, true, null).detectedBy)
-        assertEquals("Network name \"T-Mobile SpaceX\"", Satellite.decide(null, null, "T-Mobile SpaceX").detectedBy)
-        assertFalse(Satellite.decide(false, false, null).connected)
+    @Test fun strongestEvidenceWins() {
+        assertEquals("Android 17 satellite report", Satellite.decide(true, true, true, "T-Mobile SpaceX").detectedBy)
+        assertEquals("Android flag", Satellite.decide(null, true, true, "T-Mobile SpaceX").detectedBy)
+        assertEquals("Network registration flag", Satellite.decide(false, false, true, null).detectedBy)
+        assertEquals("Network name \"T-Mobile SpaceX\"", Satellite.decide(null, null, null, "T-Mobile SpaceX").detectedBy)
+        assertFalse(Satellite.decide(false, false, false, null).connected)
     }
 }
