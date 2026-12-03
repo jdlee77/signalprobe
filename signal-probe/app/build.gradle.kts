@@ -11,8 +11,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.
@@ -54,3 +54,8 @@ val extractH3Natives by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("h3jni"))
 }
 tasks.named("preBuild") { dependsOn(extractH3Natives) }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517") // real org.json for tests (Android's is a stub off-device)
+}

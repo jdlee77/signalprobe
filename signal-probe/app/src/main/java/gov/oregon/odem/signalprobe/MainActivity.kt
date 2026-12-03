@@ -2,6 +2,12 @@ package gov.oregon.odem.signalprobe
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.UiModeManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.net.Uri
+import android.view.Gravity
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -42,9 +48,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val pad = (16 * resources.displayMetrics.density).toInt()
 
-        startBtn = Button(this).apply { text = "Start recording"; setOnClickListener { start() } }
-        stopBtn = Button(this).apply { text = "Stop"; setOnClickListener { ProbeService.stop(this@MainActivity) } }
-        val shareBtn = Button(this).apply { text = "Share last recording"; setOnClickListener { share() } }
+        startBtn = coloredButton("Start recording", GREEN) { start() }
+        stopBtn = coloredButton("Stop", RED) { ProbeService.stop(this@MainActivity) }
+        val shareBtn = Button(this).apply { text = "Share last recording (raw data)"; setOnClickListener { share() } }
+        val geoBtn = Button(this).apply { text = "Export map points (GeoJSON for SARTopo)"; setOnClickListener { exportGeoJson() } }
         val keepOn = CheckBox(this).apply {
             text = "Keep screen on while recording"
             setOnCheckedChangeListener { _, on ->
@@ -54,17 +61,26 @@ class MainActivity : Activity() {
         }
         readout = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 13f; setPadding(0, pad, 0, 0) }
 
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = "Signal Probe"; textSize = 22f; setTypeface(typeface, Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Settings"; setOnClickListener { showSettings() }
+            })
+        }
+
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
-            addView(TextView(this@MainActivity).apply {
-                text = "Signal Probe"; textSize = 22f; setTypeface(typeface, Typeface.BOLD)
-            })
+            addView(header)
             addView(TextView(this@MainActivity).apply {
                 text = "Test build. Records what this phone reports about every SIM, " +
                     "satellite, and GPS. Try one drive with the screen on and one with it off."
             })
-            addView(startBtn); addView(stopBtn); addView(shareBtn); addView(keepOn); addView(readout)
+            addView(startBtn); addView(stopBtn); addView(shareBtn); addView(geoBtn); addView(keepOn); addView(readout)
         }
         val root = ScrollView(this).apply { addView(column) }
         // Android 15+ draws apps edge to edge: keep content clear of the status and navigation bars.
@@ -74,6 +90,45 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+    }
+
+    /** A filled button in [color], grey while disabled. */
+    private fun coloredButton(label: String, color: Int, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        setTypeface(typeface, Typeface.BOLD)
+        backgroundTintList = ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Color.parseColor("#9E9E9E"), color),
+        )
+        setOnClickListener { onClick() }
+    }
+
+    // ---------- Settings ----------
+
+    private val prefs get() = getSharedPreferences("settings", MODE_PRIVATE)
+
+    private fun showSettings() {
+        val choices = arrayOf("Match phone setting", "Light", "Dark")
+        AlertDialog.Builder(this)
+            .setTitle("Appearance")
+            .setSingleChoiceItems(choices, prefs.getInt("theme", 0)) { d, which ->
+                prefs.edit().putInt("theme", which).apply()
+                d.dismiss()
+                applyTheme(which)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    /** Android 12+ remembers this per app and redraws the screen in the chosen mode. */
+    private fun applyTheme(choice: Int) {
+        val mode = when (choice) {
+            1 -> UiModeManager.MODE_NIGHT_NO
+            2 -> UiModeManager.MODE_NIGHT_YES
+            else -> UiModeManager.MODE_NIGHT_AUTO // follow the phone
+        }
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
     }
 
     override fun onResume() { super.onResume(); ui.post(refresh) }
@@ -104,8 +159,7 @@ class MainActivity : Activity() {
     /** Zips the latest run into Downloads/SignalProbe and opens the share menu. */
     private fun share() {
         if (ProbeState.running) { Toast.makeText(this, "Stop recording first.", Toast.LENGTH_SHORT).show(); return }
-        val dir = ProbeState.runDir
-            ?: File(getExternalFilesDir(null), "runs").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+        val dir = latestRun()
         if (dir == null) { Toast.makeText(this, "No recording yet.", Toast.LENGTH_SHORT).show(); return }
 
         val values = ContentValues().apply {
@@ -129,5 +183,49 @@ class MainActivity : Activity() {
             putExtra(Intent.EXTRA_SUBJECT, "Signal Probe recording ${dir.name}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }, "Send recording"))
+    }
+
+    /** Writes one GeoJSON file per SIM into Downloads/SignalProbe and opens the share menu. */
+    private fun exportGeoJson() {
+        if (ProbeState.running) { Toast.makeText(this, "Stop recording first.", Toast.LENGTH_SHORT).show(); return }
+        val dir = latestRun() ?: run { Toast.makeText(this, "No recording yet.", Toast.LENGTH_SHORT).show(); return }
+        Toast.makeText(this, "Building map points…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = try { GeoJsonExport.export(dir, File(cacheDir, "geojson")) } catch (t: Throwable) { null }
+            val uris = result?.files?.mapNotNull { f -> saveToDownloads(f, "application/octet-stream") }.orEmpty()
+            ui.post {
+                if (result == null || uris.isEmpty()) {
+                    Toast.makeText(this, "No map points: the recording has no GPS positions.", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                val counts = result.pointsPerFile.joinToString(", ")
+                Toast.makeText(this, "Saved ${uris.size} file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                    putExtra(Intent.EXTRA_SUBJECT, "Signal Probe map points ${dir.name}")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, "Send map points"))
+            }
+        }.start()
+    }
+
+    private fun latestRun(): File? = ProbeState.runDir
+        ?: File(getExternalFilesDir(null), "runs").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+
+    private fun saveToDownloads(file: File, mime: String): Uri? {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SignalProbe")
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        return uri
+    }
+
+    companion object {
+        private val GREEN = Color.parseColor("#2E7D32")
+        private val RED = Color.parseColor("#C62828")
     }
 }

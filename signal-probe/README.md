@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.1.1.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.2.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -34,7 +34,19 @@ One loop of 30–60 minutes per phone:
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-Then tap **Stop**, then **Share last recording**. The zip is also saved in `Downloads/SignalProbe`.
+Then tap **Stop**, then **Share last recording (raw data)**. The zip is also saved in `Downloads/SignalProbe`.
+
+## View a drive on a map (SARTopo / CalTopo)
+
+Tap **Export map points (GeoJSON for SARTopo)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
+
+- Points are colored by signal (green, yellow, orange, red, purple for emergency only, black for no service, grey for 3G/2G or no reading).
+- A point is kept every 50 m, plus every time the color changes, so dead-zone edges are exact while the map stays light.
+- Each point's pop-up text lists time, carrier, network, status, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate property for ArcGIS.
+
+## Settings
+
+**Settings** (top right) → Appearance: match the phone's light/dark setting (default), or force Light or Dark.
 
 ## Output files
 
