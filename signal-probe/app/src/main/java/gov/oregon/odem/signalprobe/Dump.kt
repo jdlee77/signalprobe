@@ -160,13 +160,13 @@ object Dump {
     fun headline(ss: SignalStrength?): String {
         val parts = ss?.cellSignalStrengths ?: return "no signal data"
         if (parts.isEmpty()) return "no signal data"
-        return parts.joinToString("  ") { c ->
-            when (c) {
-                is CellSignalStrengthLte -> "LTE RSRP ${v(c.rsrp)} RSRQ ${v(c.rsrq)} SINR ${v(c.rssnr)}"
-                is CellSignalStrengthNr -> "5G SS-RSRP ${v(c.ssRsrp)} SINR ${v(c.ssSinr)}"
-                else -> "${c.javaClass.simpleName.removePrefix("CellSignalStrength")} ${v(c.dbm)} dBm"
-            }
-        }
+        return parts.joinToString("  ") { c -> headline(c) }
+    }
+
+    fun headline(c: CellSignalStrength): String = when (c) {
+        is CellSignalStrengthLte -> "LTE RSRP ${v(c.rsrp)} RSRQ ${v(c.rsrq)} SINR ${v(c.rssnr)}"
+        is CellSignalStrengthNr -> "5G SS-RSRP ${v(c.ssRsrp)} SINR ${v(c.ssSinr)}"
+        else -> "${c.javaClass.simpleName.removePrefix("CellSignalStrength")} ${v(c.dbm)} dBm"
     }
 
     private fun v(x: Int) = if (x == CellInfo.UNAVAILABLE) "--" else x.toString()

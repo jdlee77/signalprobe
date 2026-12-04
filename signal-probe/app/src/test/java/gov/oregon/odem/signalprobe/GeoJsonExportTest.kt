@@ -92,10 +92,13 @@ class GeoJsonExportTest {
             tick(1, 100.0, sim(0, -88, "T-Satellite", false)),     // name only: not satellite
             tick(2, 100.0, sim(0, -115, "T-Satellite", true)),     // Android 17 report on LTE: satellite
         ).joinToString("\n"))
+        java.io.File(run, "device.json").writeText("""{"sims":[{"slot":0,"mcc":"310","mnc":"260"}]}""")
 
         val r = GeoJsonExport.export(run, tmp.newFolder("out"))
-        assertEquals(listOf("SignalProbe-20261203-145018-SIM1-T-Satellite-Cell.geojson",
-            "SignalProbe-20261203-145018-SIM1-T-Satellite-Satellite.geojson"), r.files.map { it.name })
+        // Layers are named for the home network, so "T-Satellite" never reads as satellite coverage.
+        assertEquals(listOf("SignalProbe-20261203-145018-SIM1-T-Mobile-Cell.geojson",
+            "SignalProbe-20261203-145018-SIM1-T-Mobile-Satellite.geojson"), r.files.map { it.name })
+        assertEquals("SIM 1 T-Mobile · Cell", props(r.files[0])[0].getString("layer"))
         assertEquals(listOf("Terrestrial", "Terrestrial", "Terrestrial"), props(r.files[0]).map { it.getString("linkType") })
         val sat = props(r.files[1]).single()
         assertEquals("Android 17 satellite report", sat.getString("satelliteDetectedBy"))

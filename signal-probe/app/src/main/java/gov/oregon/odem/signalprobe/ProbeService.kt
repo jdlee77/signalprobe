@@ -167,6 +167,8 @@ class ProbeService : Service() {
         var display: TelephonyDisplayInfo? = null
         var lastSignalCb = 0L
         var lastCellsCb = 0L
+        /** The newest registered cell from cell reports, which keep updating when the signal report stalls. */
+        @Volatile var lastRegisteredCell: CellInfo? = null
         var signalCbCount = 0
         var cellsCbCount = 0
         /** Android 17+ carrier-satellite reports; null on older phones or if registration failed. */
@@ -187,6 +189,7 @@ class ProbeService : Service() {
             }
             override fun onCellInfoChanged(cells: MutableList<CellInfo>) {
                 lastCellsCb = SystemClock.elapsedRealtime(); cellsCbCount++
+                cells.firstOrNull { it.isRegistered }?.let { lastRegisteredCell = it }
                 event("cellInfo", JSONObject().put("slot", slot).put("count", cells.size)
                     .put("registered", JSONArray(cells.filter { it.isRegistered }.map { Dump.cell(it) })))
             }
@@ -223,6 +226,7 @@ class ProbeService : Service() {
             try {
                 tm.requestCellInfoUpdate(mainExecutor, object : TelephonyManager.CellInfoCallback() {
                     override fun onCellInfo(cells: MutableList<CellInfo>) {
+                        cells.firstOrNull { it.isRegistered }?.let { lastRegisteredCell = it }
                         event("refreshReply", JSONObject().put("slot", slot)
                             .put("waitMs", SystemClock.elapsedRealtime() - asked).put("count", cells.size)
                             .put("newestAgeMs", cells.minOfOrNull { SystemClock.elapsedRealtime() - it.timestampMillis }))
@@ -259,8 +263,11 @@ class ProbeService : Service() {
                 regFlag = try { ss.networkRegistrationInfoList.any { it.isNonTerrestrialNetwork } } catch (t: Throwable) { null }
             }
             val name = Satellite.nameMatch(ss?.operatorAlphaLong, ss?.operatorAlphaShort)
+            // From the registration, which stays current; the signal report's type can freeze (see SignalPick).
             val onFiveG = try {
-                tm.signalStrength?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthNr } == true
+                ss?.networkRegistrationInfoList?.any {
+                    it.transportType == 1 && it.isRegistered && it.accessNetworkTechnology == TelephonyManager.NETWORK_TYPE_NR
+                } == true
             } catch (t: Throwable) { false }
             val w = ntn
             val checks = JSONObject()
@@ -276,6 +283,18 @@ class ProbeService : Service() {
                 .put("nameMatch", name ?: JSONObject.NULL)
                 .put("onFiveG", onFiveG)
             return Satellite.decide(w?.modeActive, androidFlag, regFlag, ss?.operatorAlphaLong, onFiveG) to checks
+        }
+
+        /** The signal line, from whichever report is newer: the signal report can stall for minutes with the screen off. */
+        private fun freshHeadline(sig: android.telephony.SignalStrength?): String {
+            val now = SystemClock.elapsedRealtime()
+            val sigAge = sig?.let { now - it.timestampMillis }
+            val cell = lastRegisteredCell
+            val cellAge = cell?.let { now - it.timestampMillis }
+            if (cell != null && cellAge != null && (sigAge == null || cellAge < sigAge) && sigAge?.let { it > 10_000 } != false) {
+                return Dump.headline(cell.cellSignalStrength) + " (cell report, ${cellAge / 1000} s old)"
+            }
+            return Dump.headline(sig) + (sigAge?.takeIf { it > 10_000 }?.let { " (${it / 1000} s old)" } ?: "")
         }
 
         /** The SIM's block in the live readout. */
@@ -298,7 +317,7 @@ class ProbeService : Service() {
                 else -> "Satellite: not connected (name check only; Android 15+ checks directly)"
             }
             val name = ss?.operatorAlphaLong?.takeIf { it.isNotBlank() } ?: carrier
-            return "SIM ${slot + 1} · $name\n$state · $network\n${Dump.headline(sig)}\n$satLine"
+            return "SIM ${slot + 1} · $name\n$state · $network\n${freshHeadline(sig)}\n$satLine"
         }
     }
 

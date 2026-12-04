@@ -17,7 +17,7 @@ It is not the real app: no map on screen and no ArcGIS. It records, and exports 
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.8.1.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.8.2.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -103,10 +103,14 @@ Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roam
 | Android's carrier-satellite report: active, available here, services, signal level 0–4 | Android 17+ | `subs[].satellite.checks.carrierSatellite*` |
 | Network name contains SpaceX / Starlink / T-Sat / Skylo / satellite | any | `subs[].satellite.checks.nameMatch` |
 
-Rules learned from the first real drive:
-- A reading on **5G is never satellite** (satellite direct-to-cell is LTE only). Android 17's report sometimes stayed "active" on 5G.
-- **Names count only on phones older than Android 15.** On the test phone the SIM itself was named "T-Satellite", and the network name read "T-Satellite" on ordinary towers. The SIM's own name is never used.
+Rules learned from the first real drive (Samsung, Android 17):
+- **Android's satellite flags come first.** When the phone says it is on a satellite network, that wins, even if other data says 5G. On the drive the flags matched the satellite network code (310 830) exactly.
+- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 28 minutes with the screen off and kept saying 5G while the phone was on satellite.
+- Without the flags, a reading registered on 5G is not satellite.
+- **Names count only on phones older than Android 15.** The SIM's own name is never used: the test phone named its T-Mobile SIM "T-Satellite". Layers are named for the home network (T-Mobile) instead.
 - Satellite signal levels outside Android's 0–4 scale are recorded but treated as unknown.
+
+**Frozen signal numbers.** When the signal report stops updating, the cell report (refreshed every 5 s) is used instead. Exports take whichever is newer. A number older than 30 seconds is not used, and the point shows "no fresh reading". Each point records `signalSource` and `signalAgeMs`.
 
 Exports re-judge every reading with these rules, so drives recorded by older versions export correctly when exported again.
 

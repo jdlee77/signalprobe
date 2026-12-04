@@ -73,9 +73,9 @@ object GeoJsonExport {
             for (i in 0 until subs.length()) {
                 val sub = subs.getJSONObject(i)
                 val slot = sub.optInt("slot")
-                val carrier = sub.optString("carrier", "SIM")
-                val home = MapStyle.homeNetwork(carrier, homePlmn[slot])
-                for (point in points(tick, sub, lat, lon, drive, home)) {
+                val home = MapStyle.homeNetwork(sub.optString("carrier", "SIM"), homePlmn[slot])
+                val carrier = simName(sub, home)
+                for (point in points(tick, sub, lat, lon, drive, home, subs.length() == 1)) {
                     layers.getOrPut(slot to point.link) { LayerBuilder(slot, carrier, point.link) }.offer(point, lat, lon, minSpacingM)
                 }
             }
@@ -110,19 +110,18 @@ object GeoJsonExport {
     }
 
     /** The SIM's Cell point, plus a Satellite point while it is connected through satellite. */
-    private fun points(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double, drive: String, home: Network): List<Point> {
+    private fun points(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double, drive: String, home: Network, onlySim: Boolean): List<Point> {
         val service = sub.optJSONObject("service")
         val state = service?.let { if (it.has("state")) it.getInt("state") else null }
         if (state == ColorBand.STATE_POWER_OFF) return emptyList()
-        var lte: JSONObject? = null; var nr: JSONObject? = null; var legacyRat: String? = null
-        sub.optJSONObject("signal")?.optJSONArray("parts")?.let { parts ->
-            for (i in 0 until parts.length()) {
-                val p = parts.getJSONObject(i)
-                when (p.optString("rat")) { "LTE" -> lte = p; "NR" -> nr = p; else -> legacyRat = p.optString("rat") }
-            }
-        }
+        val fresh = SignalPick.pick(tick, sub, onlySim)
+        val lte = fresh.lte; val nr = fresh.nr; val legacyRat = fresh.legacyRat
+        val tech = SignalPick.registeredTech(service)
+        val display = sub.optJSONObject("display")
+        // The registration says what the SIM is on now; the signal report's type can be stale.
+        val onFiveG = if (tech != null) tech == SignalPick.TECH_NR else nr != null || display?.optInt("networkType") == SignalPick.TECH_NR
         val satObj = sub.optJSONObject("satellite")
-        val verdict = satelliteVerdict(sub, service, nr != null)
+        val verdict = satelliteVerdict(sub, service, onFiveG)
         val satellite = verdict.connected
         val operator = service?.optString("operator").orEmpty().let { if (it == "null") "" else it }
         val roaming = service?.optBoolean("roaming", false) == true
@@ -135,14 +134,15 @@ object GeoJsonExport {
         val cellRoaming = roaming && cellClass.status != ServiceStatus.NO_SERVICE && cellClass.status != ServiceStatus.EMERGENCY_ONLY
         val cellSym = MapStyle.cell(sub.optInt("slot"), cellClass.band, home, cellRoaming)
         val network = if (cellClass.status == ServiceStatus.NO_SERVICE) "None"
-            else networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
+            else networkLabel(tech?.let { t -> JSONObject(display?.toString() ?: "{}").put("networkType", t) } ?: display,
+                nr != null, lte != null, legacyRat)
         val cellCarrier = if (satellite) sub.optString("carrier") else operator.ifEmpty { sub.optString("carrier") }
         val cell = base(tick, sub, drive, LinkType.CELL, cellCarrier, network, cellSym, home)
             .put("roaming", cellRoaming)
             .put("serviceStatus", cellClass.status.label)
             .put("signalMetric", cellClass.metric ?: JSONObject.NULL)
             .put("signalDbm", cellClass.value ?: JSONObject.NULL)
-        if (!satellite) signalValues(cell, sub, lte, nr)
+        if (!satellite) signalValues(cell, fresh)
         if (satellite) cell.put("note", "Connected through satellite here; no tower service")
         val dbm = cellClass.value?.let { "$it dBm" } ?: cellClass.status.label
         finish(cell, "$dbm $cellCarrier${if (cellRoaming) " (roaming)" else ""}", cellSym, lte, nr)
@@ -158,7 +158,7 @@ object GeoJsonExport {
                 .put("satelliteDetectedBy", verdict.detectedBy ?: JSONObject.NULL)
                 .put("satelliteLevel", level ?: JSONObject.NULL)
                 .put("satelliteSignal", level?.let { NtnWatcher.levelName(it) } ?: JSONObject.NULL)
-            signalValues(p, sub, lte, nr)
+            signalValues(p, fresh)
             finish(p, "SAT ${level?.let { "level $it" } ?: "level ?"} $satName", satSym, lte, nr)
             out += Point(feature(lat, lon, p), satSym, LinkType.SATELLITE)
         }
@@ -169,11 +169,9 @@ object GeoJsonExport {
      * Re-judges satellite from the checks the recording kept, with today's rules (Satellite.decide), so
      * drives recorded by older versions export correctly too. The recorded verdict is not trusted.
      */
-    private fun satelliteVerdict(sub: JSONObject, service: JSONObject?, hasNr: Boolean): Satellite.Verdict {
+    private fun satelliteVerdict(sub: JSONObject, service: JSONObject?, onFiveG: Boolean): Satellite.Verdict {
         val checks = sub.optJSONObject("satellite")?.optJSONObject("checks")
         fun flag(o: JSONObject?, key: String): Boolean? = if (o == null || !o.has(key) || o.isNull(key)) null else o.optBoolean(key)
-        val display = sub.optJSONObject("display")
-        val onFiveG = hasNr || display?.optInt("networkType") == 20 || display?.optInt("override") in listOf(3, 5)
         return Satellite.decide(
             carrierSatelliteActive = flag(checks, "carrierSatelliteActive"),
             androidFlag = flag(checks, "androidFlag") ?: flag(service, "nonTerrestrial"),
@@ -184,12 +182,21 @@ object GeoJsonExport {
         )
     }
 
+    /**
+     * The SIM's name for layer titles. Some phones name a T-Mobile SIM "T-Satellite" (first real drive,
+     * Samsung, Android 17); that name would read as satellite coverage, so the home network is used instead.
+     */
+    internal fun simName(sub: JSONObject, home: Network): String {
+        val name = sub.optString("carrier", "SIM")
+        return if (Satellite.nameMatch(name) != null && home != Network.OTHER) home.label else name
+    }
+
     private fun base(tick: JSONObject, sub: JSONObject, drive: String, link: LinkType, carrier: String,
                      network: String, sym: Symbol, home: Network): JSONObject {
         val slot = sub.optInt("slot")
         val p = JSONObject()
             .put("drive", drive)
-            .put("layer", "SIM ${slot + 1} ${sub.optString("carrier")} · ${link.label}")
+            .put("layer", "SIM ${slot + 1} ${simName(sub, home)} · ${link.label}")
             .put("time", tick.optString("time"))
             .put("sim", slot + 1)
             .put("simCarrier", sub.optString("carrier"))
@@ -211,13 +218,14 @@ object GeoJsonExport {
         return p
     }
 
-    private fun signalValues(p: JSONObject, sub: JSONObject, lte: JSONObject?, nr: JSONObject?) {
-        p.put("lteRsrp", lte.int("rsrp") ?: JSONObject.NULL)
-            .put("lteRsrq", lte.int("rsrq") ?: JSONObject.NULL)
-            .put("lteSinr", lte.int("rssnr") ?: JSONObject.NULL)
-            .put("nrSsRsrp", nr.int("ssRsrp") ?: JSONObject.NULL)
-            .put("nrSsSinr", nr.int("ssSinr") ?: JSONObject.NULL)
-            .put("signalAgeMs", sub.optJSONObject("signal")?.opt("ageMs") ?: JSONObject.NULL)
+    private fun signalValues(p: JSONObject, fresh: SignalPick.Pick) {
+        p.put("lteRsrp", fresh.lte.int("rsrp") ?: JSONObject.NULL)
+            .put("lteRsrq", fresh.lte.int("rsrq") ?: JSONObject.NULL)
+            .put("lteSinr", fresh.lte.int("rssnr") ?: JSONObject.NULL)
+            .put("nrSsRsrp", fresh.nr.int("ssRsrp") ?: JSONObject.NULL)
+            .put("nrSsSinr", fresh.nr.int("ssSinr") ?: JSONObject.NULL)
+            .put("signalAgeMs", fresh.ageMs ?: JSONObject.NULL)
+            .put("signalSource", fresh.source ?: "No fresh reading")
     }
 
     private fun finish(p: JSONObject, title: String, sym: Symbol, lte: JSONObject?, nr: JSONObject?) {

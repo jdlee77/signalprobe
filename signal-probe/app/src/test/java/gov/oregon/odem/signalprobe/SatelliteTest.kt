@@ -33,9 +33,19 @@ class SatelliteTest {
     }
 
     /** First real drive: Android 17's report stayed "active" on 5G. Satellite direct-to-cell is LTE only. */
-    @Test fun fiveGIsNeverSatellite() {
+    @Test fun androidFlagsWinEvenWhenTheRegistrationLooksLike5G() {
+        // First real drive: stale data said 5G while the phone was really on satellite. The flags were right.
+        assertTrue(Satellite.decide(true, true, true, "T-Mobile SpaceX", true).connected)
+        assertTrue(Satellite.decide(null, false, true, null, true).connected)
+    }
+
+    @Test fun withoutFlagsA5GRegistrationIsNotSatellite() {
         assertFalse(Satellite.decide(true, null, null, "T-Satellite", true).connected)
-        assertFalse(Satellite.decide(true, true, true, "T-Mobile SpaceX", true).connected)
+    }
+
+    @Test fun networkNameCountsOnlyWhenAndroidGivesNoFlags() {
+        assertTrue(Satellite.decide(null, null, null, "T-Mobile SpaceX", false).connected)
+        assertFalse(Satellite.decide(null, false, false, "T-Satellite", false).connected)
     }
 
     @Test fun satelliteLevelsOutsideZeroToFourAreUnknown() {
