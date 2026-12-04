@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "signal-probe"
-include(":app")
+include(":app", ":rules")

@@ -35,6 +35,8 @@ dependencies {
     // Uber H3 hexagons. Bundles native libraries for android-arm and android-arm64.
     // The probe checks whether they load on real phones.
     implementation("com.uber:h3:4.5.1")
+    // The coverage rules, shared with the Drive Test Viewer (docs/adr/0005).
+    implementation(project(":rules"))
 }
 
 val h3Native: Configuration by configurations.creating { isTransitive = false }

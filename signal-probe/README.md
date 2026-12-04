@@ -126,7 +126,7 @@ Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roam
 
 Rules learned from the first real drive (Samsung, Android 17):
 - **Android's satellite flags come first.** When the phone says it is on a satellite network, that wins, even if other data says 5G. On the drive the flags matched the satellite network code (310 830) exactly.
-- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 28 minutes with the screen off and kept saying 5G while the phone was on satellite.
+- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 35 minutes with the screen off and kept saying 5G while the phone was on satellite.
 - Without the flags, a reading registered on 5G is not satellite.
 - **Names count only on phones older than Android 15.** The SIM's own name is never used: the test phone named its T-Mobile SIM "T-Satellite". Layers are named for the home network (T-Mobile) instead.
 - Satellite signal levels outside Android's 0–4 scale are recorded but treated as unknown.
@@ -152,3 +152,19 @@ Roughly 5–15 MB per hour, depending on how many cells are visible.
 ```
 
 Needs JDK 17+ and the Android SDK (platform 36). Output: `app/build/outputs/apk/debug/app-debug.apk`. Minimum Android 12.
+
+### The coverage rules (`rules/`)
+
+The rules that turn a recording into map points (Service Status, strength levels, Network Color, satellite detection, which signal reading is fresh, thinning) live once in `rules/`, a Kotlin Multiplatform module built for the app and as JavaScript for the Drive Test Viewer (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). The app's exports and Live Feed call it; nothing in `app/` should decide how a point looks.
+
+```bash
+./gradlew :rules:allTests
+```
+
+Runs every rule test on both the JVM and Node.js (Node.js must be installed; the build uses it rather than downloading one). A made-up sample drive must give the same output, word for word, on both. To check a real drive the same way:
+
+```bash
+RUN_DIR=/path/to/20261203-145018 RULES_OUT=/tmp/rules-check ./gradlew :rules:allTests --rerun
+```
+
+then `jvm.json` and `js.json` in `RULES_OUT` must be identical. The viewer's JavaScript library is built with `./gradlew :rules:jsNodeProductionLibraryDistribution` (output in `rules/build/dist/js/productionLibrary/`).

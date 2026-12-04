@@ -37,8 +37,6 @@ class NtnWatcher(
     fun stop() = tm.unregisterTelephonyCallback(cb)
 
     companion object {
-        fun levelName(level: Int?) = when (level) {
-            null -> "no report"; 0 -> "none"; 1 -> "poor"; 2 -> "moderate"; 3 -> "good"; 4 -> "great"; else -> "level $level"
-        }
+        fun levelName(level: Int?) = Satellite.levelName(level)
     }
 }
