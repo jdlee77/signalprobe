@@ -9,8 +9,11 @@ One collection run, from pressing Start to pressing Stop. Records who drove, whi
 _Not:_ "session", "trip", "run".
 
 **Excluded Drive**
-A Drive an admin has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. Reversible.
+A Drive marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. The mark is a note kept beside the Drive's file in the Drive Library, so everyone sees it and removing the note reverses it.
 _Not:_ "deleted".
+
+**Quality Flag**
+A warning the Drive Test Viewer raises about a Drive that may be untrustworthy (poor or jumping GPS, many stale signal values, Pocket/bag placement, very short). A flag only suggests; a person decides whether the Drive becomes an Excluded Drive.
 
 **Vehicle**
 An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description. Links a vehicle's Phone Drives to its Router Drives.
