@@ -1,0 +1,706 @@
+// Drive Test Viewer: one drive on a map, a signal timeline per SIM, and every value for any second.
+// The coverage rules come from the shared rules module (Rules), the same code the app runs, so a
+// spot reads the same here, in ATAK and in the app's exports (docs/adr/0005).
+'use strict';
+
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const el = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) e.append(k);
+    return e;
+  };
+
+  const state = {
+    drives: [],
+    open: null,        // the drive on screen (see openDrive)
+    selected: -1,      // index of the selected second
+    view: null,        // [startMs, endMs] shown on the timeline
+  };
+
+  // ---------------------------------------------------------------- Drive Library
+
+  async function pickFolder() {
+    if (window.showDirectoryPicker) {
+      let dir;
+      try { dir = await window.showDirectoryPicker({ id: 'drive-library', mode: 'read' }); } catch (_) { return; }
+      setBusy('Reading the Drive Library…');
+      try {
+        showDrives(await Library.fromDirectoryHandle(dir, (n) => setBusy(`Reading the Drive Library… ${n} drives found`)), dir.name);
+      } finally { setBusy(null); }
+    } else {
+      $('#folder-input').click();
+    }
+  }
+
+  async function addFiles(files, label) {
+    setBusy('Reading drives…');
+    try { showDrives(await Library.fromFiles(files, (n) => setBusy(`Reading drives… ${n} found`)), label); }
+    finally { setBusy(null); }
+  }
+
+  function showDrives(drives, label) {
+    const known = new Set(state.drives.map((d) => d.id));
+    for (const d of drives) if (!known.has(d.id)) state.drives.push(d);
+    state.drives.sort((a, b) => (b.runName > a.runName ? 1 : b.runName < a.runName ? -1 : 0));
+    $('#library-name').textContent = label ? `${label}: ${state.drives.length} drive${state.drives.length === 1 ? '' : 's'}` : '';
+    renderDriveList();
+    if (!drives.length) toast('No drives found there. A drive is a Signal Probe raw data ZIP (Share raw data in the app).');
+    else if (!state.open && state.drives.length === 1) openDrive(state.drives[0]);
+  }
+
+  function renderDriveList() {
+    const q = $('#drive-search').value.trim().toLowerCase();
+    const list = $('#drive-list');
+    list.replaceChildren();
+    for (const d of state.drives) {
+      if (q && !(d.name + ' ' + d.started + ' ' + d.path).toLowerCase().includes(q)) continue;
+      const mins = Math.max(1, Math.round(d.seconds / 60));
+      const item = el('button', {
+        class: 'drive' + (state.open && state.open.entry === d ? ' current' : ''),
+        title: d.path,
+        onclick: () => openDrive(d),
+      },
+      el('span', { class: 'drive-name', text: d.name }),
+      el('span', { class: 'drive-meta', text: `${d.label ? d.started + ' · ' : ''}${d.estimated ? 'about ' : ''}${mins} min` }));
+      list.append(item);
+    }
+    $('#library-empty').hidden = state.drives.length > 0;
+  }
+
+  // ---------------------------------------------------------------- Opening a drive
+
+  async function openDrive(entry) {
+    setBusy(`Opening ${entry.name}…`);
+    await nextFrame();
+    try {
+      const [ticks, device, meta] = await Promise.all([entry.read('ticks.jsonl'), entry.read('device.json'), entry.read('meta.json')]);
+      await nextFrame();
+      const drive = new Rules.ViewerDrive(ticks, device, meta, entry.runName);
+      const tl = JSON.parse(drive.timelineJson());
+      const layers = JSON.parse(drive.layersJson());
+      const icons = JSON.parse(drive.iconsJson());
+      let deviceInfo = null;
+      try { deviceInfo = JSON.parse(device || 'null'); } catch (_) { /* shown as unknown */ }
+      state.open = buildModel(entry, drive, tl, layers, icons, deviceInfo);
+      state.selected = -1;
+      state.view = null;
+      $('#welcome').hidden = true;
+      $('#workspace').hidden = false;
+      map.invalidateSize();   // the map was sized while hidden
+      renderDriveList();
+      drawMap();
+      renderSummary();
+      showTab('drive');
+      resizeTimeline();
+    } catch (err) {
+      console.error(err);
+      toast(`Could not open ${entry.name}: ${err.message || err}`);
+    } finally { setBusy(null); }
+  }
+
+  // Turns the rules' per-second output into what the timeline draws.
+  function buildModel(entry, drive, tl, layers, icons, deviceInfo) {
+    const secs = tl.seconds;
+    const times = secs.map((s) => Date.parse(s.time));
+    const byTime = new Map(secs.map((s, i) => [s.time, i]));
+    const sims = new Map();   // sim number -> row model
+    secs.forEach((s, i) => {
+      for (const p of s.points) {
+        if (!sims.has(p.sim)) sims.set(p.sim, { sim: p.sim, title: null, cell: new Array(secs.length).fill(null), sat: new Array(secs.length).fill(null) });
+        const row = sims.get(p.sim);
+        if (p.link === 'Cell') { row.cell[i] = p; if (!row.title) row.title = p.layer.replace(/ · Cell$/, ''); }
+        else row.sat[i] = p;
+      }
+    });
+    const rows = [...sims.values()].sort((a, b) => a.sim - b.sim);
+    return { entry, drive, bands: tl.bands, secs, times, byTime, rows, layers, icons, deviceInfo, problems: findProblems(rows, secs, times) };
+  }
+
+  // Stretches where a SIM had no usable service: the dead zones to explain. Short recoveries
+  // (under 15 s) are joined into one stretch.
+  function findProblems(rows, secs, times) {
+    const out = [];
+    for (const row of rows) {
+      let cur = null;
+      const close = () => { if (cur) { out.push(cur); cur = null; } };
+      for (let i = 0; i < secs.length; i++) {
+        const c = row.cell[i];
+        const bad = c && (c.status === 'No Service' || c.status === 'Emergency Only');
+        if (bad) {
+          if (cur && times[i] - times[cur.end] <= 15000) { cur.end = i; }
+          else { close(); cur = { row, start: i, end: i, satSeconds: 0, emergency: 0 }; }
+          if (row.sat[i]) cur.satSeconds++;
+          if (c.status === 'Emergency Only') cur.emergency++;
+        }
+      }
+      close();
+    }
+    for (const p of out) {
+      p.durationMs = times[p.end] - times[p.start] + 1000;
+      p.kind = p.satSeconds > 0 ? 'No tower service (satellite part of the time)' : p.emergency > 0 ? 'No service / emergency only' : 'No service';
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+
+  // ---------------------------------------------------------------- Map
+
+  let map, layerControl, mapLayers = [], cursor, track, resizeSymbols;
+
+  /** Symbol size in pixels for a Strong SIM 1 dot at the current zoom. */
+  function symbolBase() {
+    const z = map.getZoom();
+    return z >= 17 ? 22 : z >= 15 ? 16 : z >= 13 ? 11 : 8;
+  }
+
+  function initMap() {
+    map = L.map('map', { preferCanvas: false, zoomControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    map.setView([44.0, -120.5], 7);   // Oregon
+    map.createPane('cursor').style.zIndex = 650;
+  }
+
+  function drawMap() {
+    const m = state.open;
+    for (const l of mapLayers) { map.removeLayer(l); }
+    if (layerControl) layerControl.remove();
+    if (track) map.removeLayer(track);
+    mapLayers = [];
+    layerControl = L.control.layers(null, null, { collapsed: false, position: 'topright' }).addTo(map);
+
+    const path = [];
+    m.secs.forEach((s) => { if (s.lat != null) path.push([s.lat, s.lon]); });
+    track = L.polyline(path, { color: '#5b6472', weight: 2, opacity: 0.45, interactive: false }).addTo(map);
+    layerControl.addOverlay(track, 'Route');
+
+    const iconCache = new Map();
+    const iconFor = (name, scale) => {
+      const px = Math.round(symbolBase() * scale);
+      const key = name + '@' + px;
+      if (!iconCache.has(key)) {
+        iconCache.set(key, L.icon({ iconUrl: 'data:image/png;base64,' + m.icons[name], iconSize: [px, px], iconAnchor: [px / 2, px / 2] }));
+      }
+      return iconCache.get(key);
+    };
+    const markers = [];
+    // Cell layers first, then satellite rings on top, as in the exports.
+    const ordered = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : a.link === 'Cell' ? -1 : 1));
+    for (const layer of ordered) {
+      const group = L.layerGroup();
+      for (const f of layer.features) {
+        const [lon, lat] = f.geometry.coordinates;
+        const p = f.properties;
+        // SIM 1's dot sits on SIM 2's larger diamond; satellite rings (hollow) go on top of both.
+        const z = layer.link === 'Satellite' ? 2000 : layer.slot === 0 ? 1000 : 0;
+        const mk = L.marker([lat, lon], { icon: iconFor(f.icon, f.scale), title: p.title, keyboard: false, riseOnHover: true, zIndexOffset: z });
+        markers.push([mk, f.icon, f.scale]);
+        mk.on('click', () => { const i = m.byTime.get(p.time); if (i != null) select(i, { pan: false }); });
+        group.addLayer(mk);
+      }
+      group.addTo(map);
+      mapLayers.push(group);
+      layerControl.addOverlay(group, `${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
+    }
+    mapLayers.push(track);
+    // Symbols grow as you zoom in, so a zoomed-out drive doesn't turn into a solid smear.
+    if (resizeSymbols) map.off('zoomend', resizeSymbols);
+    resizeSymbols = () => { for (const [mk, name, scale] of markers) mk.setIcon(iconFor(name, scale)); };
+    map.on('zoomend', resizeSymbols);
+    cursor = L.circleMarker([0, 0], { pane: 'cursor', radius: 13, color: '#111', weight: 3, fill: false, opacity: 0 }).addTo(map);
+    mapLayers.push(cursor);
+    if (path.length) map.fitBounds(L.latLngBounds(path).pad(0.05));
+  }
+
+  function moveCursor(i, pan) {
+    const s = state.open.secs[i];
+    if (!s || s.lat == null) { cursor.setStyle({ opacity: 0 }); return; }
+    cursor.setLatLng([s.lat, s.lon]).setStyle({ opacity: 1 });
+    if (pan && !map.getBounds().pad(-0.15).contains([s.lat, s.lon])) map.panTo([s.lat, s.lon]);
+  }
+
+  function fitMapTo(a, b) {
+    const pts = [];
+    for (let i = a; i <= b; i++) { const s = state.open.secs[i]; if (s.lat != null) pts.push([s.lat, s.lon]); }
+    if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 16 });
+  }
+
+  // ---------------------------------------------------------------- Timeline
+
+  const TL = { gutter: 132, top: 6, axis: 22, strength: 84, status: 16, small: 12, gap: 12 };
+  const canvas = () => $('#timeline');
+  let hoverIndex = -1, drag = null;
+
+  // Ranks for picking the worst second in a pixel column.
+  const STATUS_RANK = { 'No Service': 5, 'Emergency Only': 4, 'Degraded': 3, 'In Service': 1 };
+
+  function layoutRows() {
+    const m = state.open;
+    const rows = [];
+    let y = TL.top;
+    for (const r of m.rows) {
+      rows.push({ kind: 'title', r, y }); y += 18;
+      rows.push({ kind: 'strength', r, y, h: TL.strength, label: 'Signal (dBm)' }); y += TL.strength + 4;
+      rows.push({ kind: 'status', r, y, h: TL.status, label: 'Service' }); y += TL.status + 4;
+      if (r.sat.some(Boolean)) { rows.push({ kind: 'sat', r, y, h: TL.small, label: 'Satellite' }); y += TL.small + 4; }
+      rows.push({ kind: 'stale', r, y, h: TL.small, label: 'No fresh reading' }); y += TL.small + TL.gap;
+    }
+    rows.push({ kind: 'data', y, h: TL.small, label: 'Data checks' }); y += TL.small + 4;
+    rows.push({ kind: 'gps', y, h: TL.small, label: 'No GPS fix' }); y += TL.small + 6;
+    return { rows, height: y + TL.axis };
+  }
+
+  function resizeTimeline() {
+    if (!state.open) return;
+    const c = canvas();
+    const { height } = layoutRows();
+    const w = c.parentElement.clientWidth;
+    const dpr = window.devicePixelRatio || 1;
+    c.style.width = w + 'px'; c.style.height = height + 'px';
+    c.width = Math.round(w * dpr); c.height = Math.round(height * dpr);
+    drawTimeline();
+  }
+
+  function viewRange() {
+    const m = state.open;
+    return state.view || [m.times[0], m.times[m.times.length - 1] + 1000];
+  }
+  const xOf = (t, w) => { const [a, b] = viewRange(); return TL.gutter + ((t - a) / (b - a)) * (w - TL.gutter - 8); };
+  const tOf = (x, w) => { const [a, b] = viewRange(); return a + ((x - TL.gutter) / (w - TL.gutter - 8)) * (b - a); };
+
+  function indexAt(t) {
+    const ts = state.open.times;
+    let lo = 0, hi = ts.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] < t) lo = mid + 1; else hi = mid; }
+    if (lo > 0 && Math.abs(ts[lo - 1] - t) < Math.abs(ts[lo] - t)) lo--;
+    return lo;
+  }
+
+  function drawTimeline() {
+    const m = state.open;
+    if (!m) return;
+    const c = canvas();
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.width / dpr, h = c.height / dpr;
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.font = '11px system-ui, sans-serif';
+    g.textBaseline = 'middle';
+
+    const [va, vb] = viewRange();
+    const first = Math.max(0, indexAt(va) - 1), last = Math.min(m.times.length - 1, indexAt(vb) + 1);
+    const plotW = w - TL.gutter - 8;
+    const colW = Math.max(1, plotW / ((vb - va) / 1000));
+    const { rows } = layoutRows();
+
+    // For each pixel column keep the worst second, so a short dead zone still shows when zoomed out.
+    const cols = Math.ceil(plotW) + 1;
+    const colOf = (i) => Math.floor(xOf(m.times[i], w) - TL.gutter);
+
+    for (const row of rows) {
+      if (row.kind === 'title') {
+        g.fillStyle = '#1d2433'; g.font = '600 12px system-ui, sans-serif';
+        g.fillText(row.r.title || `SIM ${row.r.sim}`, 8, row.y + 6);
+        g.font = '11px system-ui, sans-serif';
+        continue;
+      }
+      if (row.label) { g.fillStyle = '#5b6472'; g.fillText(row.label, 8, row.kind === 'strength' ? row.y + 8 : row.y + row.h / 2); }
+      g.fillStyle = '#f3f4f6';
+      g.fillRect(TL.gutter, row.y, plotW, row.h);
+
+      if (row.kind === 'strength') drawStrength(g, row, m, first, last, w, colW);
+      else {
+        const best = new Array(cols).fill(null);
+        for (let i = first; i <= last; i++) {
+          const col = colOf(i);
+          if (col < 0 || col >= cols) continue;
+          const v = rowValue(row, m, i);
+          if (v && (!best[col] || v.rank > best[col].rank)) best[col] = v;
+        }
+        for (let col = 0; col < cols; col++) {
+          const v = best[col];
+          if (!v) continue;
+          g.fillStyle = v.color;
+          g.fillRect(TL.gutter + col, row.y, Math.max(1, Math.ceil(colW)), row.h);
+        }
+      }
+    }
+    drawGaps(g, m, first, last, w, rows);
+    drawAxis(g, w, h);
+
+    // Selected and hovered seconds.
+    const mark = (i, color, width) => {
+      if (i < 0) return;
+      const x = xOf(m.times[i] + 500, w);
+      if (x < TL.gutter || x > w - 8) return;
+      g.strokeStyle = color; g.lineWidth = width;
+      g.beginPath(); g.moveTo(x, TL.top); g.lineTo(x, h - TL.axis); g.stroke();
+    };
+    mark(hoverIndex, 'rgba(17,17,17,0.35)', 1);
+    mark(state.selected, '#111', 2);
+    if (drag && drag.moved) {
+      g.fillStyle = 'rgba(37, 99, 235, 0.15)';
+      g.fillRect(Math.min(drag.x0, drag.x1), TL.top, Math.abs(drag.x1 - drag.x0), h - TL.axis - TL.top);
+    }
+  }
+
+  function rowValue(row, m, i) {
+    const bands = m.bands;
+    switch (row.kind) {
+      case 'status': {
+        const c = row.r.cell[i];
+        if (!c) return null;
+        return { color: bands[c.band] || '#9E9E9E', rank: STATUS_RANK[c.status] || 0 };
+      }
+      case 'sat': return row.r.sat[i] ? { color: '#1A3A8F', rank: 1 } : null;
+      case 'stale': {
+        const p = row.r.sat[i] || row.r.cell[i];
+        return p && p.source === 'No fresh reading' && p.status !== 'No Service' && p.status !== 'Emergency Only'
+          ? { color: '#9aa1ad', rank: 1 } : null;
+      }
+      case 'data': {
+        const s = m.secs[i];
+        if (s.dataOk == null) return null;
+        return s.dataOk ? { color: '#2e9d5b', rank: 1 } : { color: '#d4333b', rank: 2 };
+      }
+      case 'gps': return m.secs[i].lat == null ? { color: '#e0a526', rank: 1 } : null;
+    }
+    return null;
+  }
+
+  // dBm as bars from the bottom (-130) up (-65), colored by Color Band, with guide lines at the band edges.
+  function drawStrength(g, row, m, first, last, w, colW) {
+    const lo = -130, hi = -65;
+    const yOf = (dbm) => row.y + row.h - ((Math.max(lo, Math.min(hi, dbm)) - lo) / (hi - lo)) * row.h;
+    g.strokeStyle = '#d8dbe1'; g.lineWidth = 1; g.fillStyle = '#8a91a0'; g.font = '10px system-ui, sans-serif';
+    for (const edge of [-90, -105, -115]) {
+      const y = Math.round(yOf(edge)) + 0.5;
+      g.beginPath(); g.moveTo(TL.gutter, y); g.lineTo(w - 8, y); g.stroke();
+      g.fillText(String(edge), TL.gutter - 30, y);
+    }
+    g.font = '11px system-ui, sans-serif';
+    const plotW = w - TL.gutter - 8;
+    const cols = Math.ceil(plotW) + 1;
+    const worst = new Array(cols).fill(null);
+    for (let i = first; i <= last; i++) {
+      const c = row.r.cell[i];
+      if (!c || c.dbm == null) continue;
+      const col = Math.floor(xOf(m.times[i], w) - TL.gutter);
+      if (col < 0 || col >= cols) continue;
+      if (!worst[col] || c.dbm < worst[col].dbm) worst[col] = c;
+    }
+    for (let col = 0; col < cols; col++) {
+      const c = worst[col];
+      if (!c) continue;
+      const y = yOf(c.dbm);
+      g.fillStyle = m.bands[c.band] || '#9E9E9E';
+      g.fillRect(TL.gutter + col, y, Math.max(1, Math.ceil(colW)), row.y + row.h - y);
+    }
+  }
+
+  // Stretches with no recording at all (app stopped or phone off), hatched.
+  function drawGaps(g, m, first, last, w, rows) {
+    const top = TL.top + 14, bottom = rows[rows.length - 1].y + TL.small;
+    for (let i = Math.max(first, 1); i <= last; i++) {
+      if (m.times[i] - m.times[i - 1] <= 5000) continue;
+      const x0 = Math.max(TL.gutter, xOf(m.times[i - 1] + 1000, w)), x1 = Math.min(w - 8, xOf(m.times[i], w));
+      if (x1 - x0 < 1) continue;
+      g.save();
+      g.beginPath(); g.rect(x0, top, x1 - x0, bottom - top); g.clip();
+      g.fillStyle = '#fff'; g.fillRect(x0, top, x1 - x0, bottom - top);
+      g.strokeStyle = 'rgba(120,120,120,0.35)'; g.lineWidth = 1;
+      g.beginPath();
+      for (let x = x0 - (bottom - top); x < x1; x += 6) { g.moveTo(x, bottom); g.lineTo(x + (bottom - top), top); }
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  function drawAxis(g, w, h) {
+    const [a, b] = viewRange();
+    const span = (b - a) / 1000;
+    const steps = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+    const step = (steps.find((s) => span / s <= (w - TL.gutter) / 90) || 7200) * 1000;
+    g.fillStyle = '#5b6472'; g.strokeStyle = '#c8ccd3'; g.textBaseline = 'top';
+    for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
+      const x = Math.round(xOf(t, w)) + 0.5;
+      g.beginPath(); g.moveTo(x, h - TL.axis); g.lineTo(x, h - TL.axis + 4); g.stroke();
+      const label = new Date(t).toLocaleTimeString([], step < 60000 ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+      g.fillText(label, x - g.measureText(label).width / 2, h - TL.axis + 6);
+    }
+    g.textBaseline = 'middle';
+  }
+
+  function initTimeline() {
+    const c = canvas();
+    const local = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width]; };
+    c.addEventListener('mousemove', (e) => {
+      if (!state.open) return;
+      const [x, y, w] = local(e);
+      if (drag) { drag.x1 = Math.max(TL.gutter, Math.min(w - 8, x)); drag.moved = drag.moved || Math.abs(drag.x1 - drag.x0) > 4; }
+      hoverIndex = x >= TL.gutter ? indexAt(tOf(x, w)) : -1;
+      drawTimeline();
+      showTip(e, hoverIndex, y);
+    });
+    c.addEventListener('mouseleave', () => { hoverIndex = -1; $('#tip').hidden = true; if (state.open) drawTimeline(); });
+    c.addEventListener('mousedown', (e) => {
+      if (!state.open) return;
+      const [x] = local(e);
+      if (x < TL.gutter) return;
+      drag = { x0: x, x1: x, moved: false };
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (!drag || !state.open) { drag = null; return; }
+      const [, , w] = local(e);
+      const d = drag; drag = null;
+      if (d.moved) {
+        const a = tOf(Math.min(d.x0, d.x1), w), b = tOf(Math.max(d.x0, d.x1), w);
+        if (b - a >= 10000) state.view = [a, b];
+        drawTimeline();
+        updateZoomNote();
+      } else {
+        select(indexAt(tOf(d.x0, w)), { pan: true });
+      }
+    });
+    c.addEventListener('dblclick', () => { state.view = null; drawTimeline(); updateZoomNote(); });
+    window.addEventListener('resize', () => { resizeTimeline(); });
+    window.addEventListener('keydown', (e) => {
+      if (!state.open || e.target.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const step = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowRight' ? 1 : -1);
+        select(Math.max(0, Math.min(state.open.secs.length - 1, (state.selected < 0 ? 0 : state.selected) + step)), { pan: true });
+        e.preventDefault();
+      } else if (e.key === 'Escape') { state.view = null; drawTimeline(); updateZoomNote(); }
+    });
+    $('#zoom-reset').addEventListener('click', () => { state.view = null; drawTimeline(); updateZoomNote(); });
+  }
+
+  function updateZoomNote() { $('#zoom-reset').hidden = !state.view; }
+
+  function showTip(e, i, y) {
+    const tip = $('#tip');
+    if (i < 0) { tip.hidden = true; return; }
+    const m = state.open;
+    const s = m.secs[i];
+    const lines = [fmtTime(m.times[i], true)];
+    for (const r of m.rows) {
+      const c = r.cell[i], sat = r.sat[i];
+      if (sat) lines.push(`SIM ${r.sim}: satellite${sat.satLevel != null ? ' level ' + sat.satLevel : ''}`);
+      else if (c) lines.push(`SIM ${r.sim}: ${c.dbm != null ? c.dbm + ' dBm, ' : ''}${c.status}${c.network && c.network !== 'None' ? ', ' + c.network : ''}`);
+    }
+    if (s.dataOk != null) lines.push(`Data check ${s.dataOk ? 'OK' : 'FAILED'}`);
+    if (s.lat == null) lines.push('No GPS fix');
+    tip.textContent = lines.join('\n');
+    tip.hidden = false;
+    const r = canvas().getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = Math.max(8, r.top + y - tip.offsetHeight - 10) + 'px';
+  }
+
+  // ---------------------------------------------------------------- Selection and details
+
+  function select(i, { pan = true } = {}) {
+    state.selected = i;
+    const m = state.open;
+    // Keep the selected second on the timeline.
+    const [a, b] = viewRange();
+    if (state.view && (m.times[i] < a || m.times[i] > b)) {
+      const half = (b - a) / 2;
+      state.view = [m.times[i] - half, m.times[i] + half];
+    }
+    drawTimeline();
+    moveCursor(i, pan);
+    renderSecond(i);
+    showTab('second');
+  }
+
+  function renderSecond(i) {
+    const m = state.open;
+    const s = m.secs[i];
+    const full = JSON.parse(m.drive.secondJson(i));
+    const box = $('#second');
+    box.replaceChildren();
+    box.append(el('div', { class: 'second-head' },
+      el('div', { class: 'second-time', text: fmtTime(m.times[i], true) }),
+      el('div', { class: 'muted', text: `${fmtDate(m.times[i])} · second ${i + 1} of ${m.secs.length} · ← → to step` })));
+
+    for (const p of full.points) {
+      const band = m.bands[p.colorBand] || '#9E9E9E';
+      const isSat = p.linkType === 'Satellite';
+      const card = el('div', { class: 'card' },
+        el('div', { class: 'card-title', text: p.layer }),
+        el('div', { class: 'status-line' },
+          el('span', { class: 'chip', style: `background:${band};color:${textOn(band)}`, text: isSat ? p.strength : p.serviceStatus }),
+          el('span', { class: 'big', text: isSat ? (p.satelliteSignal ? `signal ${p.satelliteSignal}` : 'signal unknown') : p.signalDbm != null ? `${p.signalDbm} dBm` : '' })),
+        kv([
+          ['Network', isSat ? `${p.carrier} (satellite)` : p.network === 'None' ? 'No tower' : `${p.carrier}${p.roaming ? ' (roaming)' : ''} · ${p.network}`],
+          ['Strength', p.strength],
+          p.signalMetric ? ['Measured as', p.signalMetric] : null,
+          ['Signal numbers', signalAge(p)],
+          p.lteRsrp != null ? ['LTE', `RSRP ${p.lteRsrp}, RSRQ ${dash(p.lteRsrq)}, SINR ${dash(p.lteSinr)}`] : null,
+          p.nrSsRsrp != null ? ['5G', `SS-RSRP ${p.nrSsRsrp}, SINR ${dash(p.nrSsSinr)}`] : null,
+          isSat ? ['Satellite found by', p.satelliteDetectedBy] : null,
+          p.note ? ['Note', p.note] : null,
+        ]));
+      box.append(card);
+    }
+    if (!full.points.length) box.append(el('p', { class: 'muted', text: 'Nothing was recorded for the SIMs this second (radio off).' }));
+
+    box.append(el('div', { class: 'card' },
+      el('div', { class: 'card-title', text: 'Where and how' }),
+      kv([
+        ['Position', s.lat != null ? `${(+s.lat).toFixed(5)}, ${(+s.lon).toFixed(5)}` : 'No GPS fix this second'],
+        ['GPS accuracy', s.gpsM != null ? `±${Math.round(s.gpsM)} m` : '—'],
+        ['Speed', s.mph != null ? `${s.mph} mph` : '—'],
+        ['Data check', s.dataOk == null ? 'none this second' : s.dataOk ? `OK (${s.dataMs} ms)` : `FAILED (${s.dataMs} ms)`],
+        full.points[0] && full.points[0].roadHex ? ['Road Hex', full.points[0].roadHex] : null,
+      ])));
+
+    const all = el('details', { class: 'card' }, el('summary', { text: 'All values, as exported' }));
+    for (const p of full.points) {
+      all.append(el('div', { class: 'card-title', text: p.layer }));
+      all.append(kv(Object.entries(p).filter(([k]) => !['description', 'layer'].includes(k)).map(([k, v]) => [k, v == null ? '—' : String(v)]), 'mono'));
+    }
+    box.append(all);
+    box.append(el('details', { class: 'card' }, el('summary', { text: 'Raw recording for this second' }),
+      el('pre', { class: 'raw', text: JSON.stringify(full.tick, null, 1) })));
+  }
+
+  function signalAge(p) {
+    if (p.signalSource == null) return '—';
+    const age = p.signalAgeMs != null ? fmtAge(p.signalAgeMs) : null;
+    if (p.signalSource === 'No fresh reading') return age ? `No fresh reading (newest was ${age} old)` : 'No fresh reading';
+    return `${p.signalSource}${age ? `, ${age} old` : ''}`;
+  }
+
+  function renderSummary() {
+    const m = state.open;
+    const box = $('#summary');
+    box.replaceChildren();
+    const d = m.deviceInfo || {};
+    const t0 = m.times[0], t1 = m.times[m.times.length - 1];
+    box.append(el('h2', { text: m.drive.name }),
+      kv([
+        ['Started', `${fmtDate(t0)} ${fmtTime(t0)}`],
+        ['Length', fmtDuration(t1 - t0 + 1000) + (m.secs.length < (t1 - t0) / 1000 - 30 ? ` (${fmtDuration(m.secs.length * 1000)} recorded)` : '')],
+        ['Phone', [d.manufacturer, d.model].filter(Boolean).join(' ') + (d.android ? ` · Android ${d.android}` : '') || 'unknown'],
+        ['SIMs', m.rows.map((r) => r.title || `SIM ${r.sim}`).join(', ') || 'none recorded'],
+        ['Map points', m.layers.layers.map((l) => `${l.title}: ${l.features.length}`).join(' · ') || 'none (no GPS)'],
+        ['File', m.entry.path],
+      ]));
+
+    box.append(el('h3', { text: `Dead zones (${m.problems.length})` }));
+    if (!m.problems.length) box.append(el('p', { class: 'muted', text: 'No stretch without service on this drive.' }));
+    const list = el('div', { class: 'problems' });
+    for (const p of m.problems) {
+      list.append(el('button', {
+        class: 'problem',
+        onclick: () => {
+          const pad = Math.max(60000, p.durationMs);
+          state.view = [m.times[p.start] - pad, m.times[p.end] + pad];
+          updateZoomNote();
+          fitMapTo(p.start, p.end);
+          select(p.start, { pan: false });
+        },
+      },
+      el('span', { class: 'problem-when', text: `${fmtTime(m.times[p.start])} · ${fmtDuration(p.durationMs)}` }),
+      el('span', { class: 'problem-what', text: `${p.row.title || 'SIM ' + p.row.sim}: ${p.kind}` })));
+    }
+    box.append(list);
+
+    box.append(el('h3', { text: 'Export this drive' }),
+      el('p', { class: 'muted', text: 'The same files the phone makes, with today\'s rules. A TAK package from here replaces the phone\'s copy in TAK.' }),
+      el('div', { class: 'exports' },
+        el('button', { onclick: () => download('GeoJSON', () => m.drive.geoJsonZip(), `${m.drive.fileBase}-GeoJSON.zip`) , text: 'GeoJSON (CalTopo, ArcGIS)' }),
+        el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth)' }),
+        el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}-TAK.zip`), text: 'TAK data package' })));
+  }
+
+  async function download(what, make, name) {
+    setBusy(`Making ${what}…`);
+    await nextFrame();
+    try {
+      const bytes = make();
+      if (!bytes) { toast('Nothing to export: this drive has no map points (no GPS).'); return; }
+      const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
+      const a = el('a', { href: URL.createObjectURL(blob), download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } finally { setBusy(null); }
+  }
+
+  function showTab(name) {
+    for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.tab === name);
+    $('#summary').hidden = name !== 'drive';
+    $('#second').hidden = name !== 'second';
+    if (name === 'second' && state.selected < 0) $('#second').replaceChildren(el('p', { class: 'muted', text: 'Click the timeline or a map point to see everything recorded at that moment.' }));
+  }
+
+  // ---------------------------------------------------------------- Small helpers
+
+  function kv(pairs, cls = '') {
+    const t = el('dl', { class: 'kv ' + cls });
+    for (const pair of pairs) {
+      if (!pair) continue;
+      t.append(el('dt', { text: pair[0] }), el('dd', { text: pair[1] == null ? '—' : String(pair[1]) }));
+    }
+    return t;
+  }
+  const dash = (v) => (v == null ? '--' : v);
+  const fmtTime = (t, seconds) => new Date(t).toLocaleTimeString([], seconds ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+  const fmtDate = (t) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  function fmtDuration(ms) {
+    const s = Math.round(ms / 1000);
+    if (s < 60) return `${s} s`;
+    const m = Math.round(s / 60);
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+  function fmtAge(ms) { return ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`; }
+  function textOn(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const l = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+    return l > 150 ? '#111' : '#fff';
+  }
+  function escapeHtml(s) { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  function setBusy(text) { $('#busy').hidden = !text; $('#busy-text').textContent = text || ''; }
+  let toastTimer;
+  function toast(text) {
+    const t = $('#toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 7000);
+  }
+
+  // ---------------------------------------------------------------- Start
+
+  function init() {
+    initMap();
+    initTimeline();
+    for (const b of document.querySelectorAll('.open-folder')) b.addEventListener('click', pickFolder);
+    for (const b of document.querySelectorAll('.open-files')) b.addEventListener('click', () => $('#file-input').click());
+    $('#folder-input').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f, (f[0].webkitRelativePath || '').split('/')[0]); });
+    $('#file-input').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f, 'Opened files'); });
+    $('#drive-search').addEventListener('input', renderDriveList);
+    for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => showTab(t.dataset.tab));
+    window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dropping'); });
+    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); document.body.classList.remove('dropping');
+      const f = [...e.dataTransfer.files];
+      if (f.length) addFiles(f, 'Dropped files');
+    });
+    renderDriveList();
+  }
+
+  // For tests and the browser console.
+  window.DriveViewer = { state, openDrive, select, addFiles };
+  init();
+})();

@@ -1,0 +1,48 @@
+# Drive Test Viewer
+
+One web page file, `DriveViewer.html`, for looking at Signal Probe drives on an ODEM laptop. Open it in Edge or Chrome; there is nothing to install. It reads drives from the **Drive Library** folder and stores nothing. Drive data never leaves the laptop. Only the background map tiles come from the internet (OpenStreetMap).
+
+## Using it
+
+1. Open `DriveViewer.html` (double-click it).
+2. Choose **Open Drive Library folder** and pick the shared folder of drive ZIPs, or **Open drive files** for one or more ZIPs. You can also drag ZIPs onto the page. A drive is the ZIP from *Share raw data* in Signal Probe; unzipped drive folders work too.
+3. Pick a drive on the left.
+
+For the drive you picked:
+
+- **Map**: one layer per SIM and link type, drawn exactly as in the exports. Color is whose network carried the phone, size is strength, SIM 2 is a diamond, and satellite is a dark blue ring. **Route** is the full GPS track. Click a point to see that moment.
+- **Timeline**: one block per SIM, showing:
+  - signal strength (dBm, colored by strength level) and service status;
+  - satellite stretches;
+  - "no fresh reading" (the phone's numbers were too old to use);
+  - data checks (green worked, red failed) and seconds without GPS.
+
+  Hatched areas mean nothing was recorded. Drag across the timeline to zoom in and double-click to zoom out. Click a moment to see it. The arrow keys step one second, or ten with Shift.
+- **Drive** tab: a summary, the **dead zones** (each stretch where a SIM had no tower service; click one to jump to it), and **exports**.
+- **This moment** tab: everything recorded at the selected second. This covers each SIM's status, strength, network, which report the numbers came from and how old they were, and satellite details, plus position, speed and the data check. It also lists every exported value and the raw recorded line.
+
+**Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
+
+## How it is built
+
+The rules that decide how each spot looks are not written here. They come from `signal-probe/rules`, the same Kotlin code the app runs, built as JavaScript (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). This includes:
+
+- service status, strength levels, Network Color, satellite detection and fresh-reading choice;
+- thinning;
+- export files, map symbols and package ids.
+
+The page's own code (`src/`) only reads files, draws and handles clicks.
+
+```bash
+node viewer/build.mjs
+```
+
+This builds the rules with Gradle, then writes `viewer/dist/DriveViewer.html` with everything inlined: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, `vendor/leaflet/LICENSE`), the rules and the page code. It needs Node.js and the Signal Probe build tools (JDK 17+).
+
+```bash
+node viewer/test/smoke.mjs
+```
+
+This opens the built page in a headless browser with a made-up two-SIM drive. It checks the layers, the dead zone, a moment's details, stepping with the arrow keys, and all three exports. Screenshots go to `viewer/test/out/`.
+
+To check that the viewer and the app agree on a real drive, see "The coverage rules" in `signal-probe/README.md`.

@@ -54,11 +54,14 @@ object MapPoints {
      * @param drive the Drive's display name, shown in each point's pop-up
      * @param homePlmn each SIM's home network code by slot, from [homePlmns]
      */
-    fun collect(lines: Sequence<String>, drive: String, homePlmn: Map<Int, String>, minSpacingM: Double = 50.0): Collected {
+    fun collect(lines: Sequence<String>, drive: String, homePlmn: Map<Int, String>, minSpacingM: Double = 50.0): Collected =
+        collectTicks(lines.mapNotNull { parse(it) }, drive, homePlmn, minSpacingM)
+
+    /** [collect] for seconds already read. */
+    fun collectTicks(ticks: Sequence<JsonObject>, drive: String, homePlmn: Map<Int, String>, minSpacingM: Double = 50.0): Collected {
         val layers = linkedMapOf<Pair<Int, LinkType>, LayerBuilder>()
         var skippedNoGps = 0
-        for (line in lines) {
-            val tick = parse(line) ?: continue
+        for (tick in ticks) {
             val loc = tick.obj("location")
             if (loc == null || (loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS) { skippedNoGps++; continue }
             val lat = loc.double("lat") ?: continue
@@ -79,11 +82,19 @@ object MapPoints {
      * One second's map points, judged by the same rules as the exports. Used for exports, the Live
      * Feed and the viewer. Empty without a recent GPS fix.
      */
-    fun tickPoints(tick: JsonObject, drive: String, homePlmn: Map<Int, String>): List<SimPoint> {
-        val loc = tick.obj("location") ?: return emptyList()
-        if ((loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS) return emptyList()
-        val lat = loc["lat"] ?: return emptyList()
-        val lon = loc["lon"] ?: return emptyList()
+    fun tickPoints(tick: JsonObject, drive: String, homePlmn: Map<Int, String>): List<SimPoint> =
+        tickPoints(tick, drive, homePlmn, needGps = true)
+
+    /**
+     * @param needGps false to judge a second even without a usable GPS fix (the viewer's timeline);
+     *   its points then have null coordinates.
+     */
+    fun tickPoints(tick: JsonObject, drive: String, homePlmn: Map<Int, String>, needGps: Boolean): List<SimPoint> {
+        val loc = tick.obj("location")
+        val fix = loc != null && (loc.long("ageMs") ?: 0) <= MAX_GPS_AGE_MS && loc["lat"] != null && loc["lon"] != null
+        if (needGps && !fix) return emptyList()
+        val lat = if (fix) loc!!["lat"]!! else JsonNull
+        val lon = if (fix) loc!!["lon"]!! else JsonNull
         val subs = tick.arr("subs")?.mapNotNull { it as? JsonObject } ?: return emptyList()
         return subs.flatMap { sub ->
             val slot = sub.int("slot") ?: 0

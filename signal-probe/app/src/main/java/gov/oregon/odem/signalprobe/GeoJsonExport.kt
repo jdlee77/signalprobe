@@ -6,52 +6,53 @@ import java.io.File
 
 /**
  * Writes a recording's Map Layers (one per SIM and Link Type) as GeoJSON, for SARTopo/CalTopo or
- * ArcGIS. The rules that decide each point live in the shared rules module (MapPoints), used by the
- * Drive Test Viewer too; this file adapts them to the app's files and org.json.
+ * ArcGIS. The rules that decide each point and the file contents live in the shared rules module
+ * (MapPoints, DriveExports), used by the Drive Test Viewer too; this file adapts them to the app's
+ * folders and org.json.
  */
 object GeoJsonExport {
 
     data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int)
 
-    class Point(val feature: JSONObject, val symbol: Symbol, val link: LinkType)
+    class Point(val shared: MapPoints.Point) {
+        val feature: JSONObject by lazy { JSONObject(shared.feature.toString()) }
+        val symbol: Symbol get() = shared.symbol
+        val link: LinkType get() = shared.link
+    }
 
     /** One Map Layer's points, already thinned. Each feature's "properties" hold every value. */
-    class Layer(val slot: Int, val carrier: String, val link: LinkType, val points: List<Point>) {
+    class Layer(val shared: MapPoints.Layer) {
+        val slot get() = shared.slot
+        val carrier get() = shared.carrier
+        val link get() = shared.link
+        val points = shared.points.map(::Point)
         /** "SIM 1 T-Mobile · Cell" */
-        val title get() = "SIM ${slot + 1} $carrier · ${link.label}"
+        val title get() = shared.title
         val features: JSONArray get() = JSONArray().also { a -> points.forEach { a.put(it.feature) } }
     }
-    class Collected(val layers: List<Layer>, val skippedNoGps: Int)
+
+    class Collected(val shared: MapPoints.Collected) {
+        val layers = shared.layers.map(::Layer)
+        val skippedNoGps get() = shared.skippedNoGps
+    }
 
     fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
-        outDir.mkdirs()
         val c = collect(runDir, minSpacingM)
-        val files = c.layers.map { layer ->
-            File(outDir, "${baseName(runDir, layer)}.geojson").apply {
-                writeText(JSONObject().put("type", "FeatureCollection").put("name", layer.title)
-                    .put("features", layer.features).toString())
-            }
-        }
+        val files = write(outDir, DriveExports.geoJson(c.shared, RunMeta.load(runDir).name, runDir.name))
         return Result(files, c.layers.map { it.points.size }, c.skippedNoGps)
     }
 
     /** File name shared by every export format, without extension. */
-    fun baseName(runDir: File, layer: Layer) =
-        "${runBaseName(runDir)}-SIM${layer.slot + 1}-${safe(layer.carrier)}-${layer.link.label}"
+    fun baseName(runDir: File, layer: Layer) = DriveNames.layerBaseName(RunMeta.load(runDir).name, runDir.name, layer.shared)
 
     /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
-    fun runBaseName(runDir: File): String {
-        val label = RunMeta.load(runDir).name?.let { RunMeta.safe(it) }?.takeIf { it.isNotEmpty() }
-        return if (label == null) "SignalProbe-${runDir.name}" else "SignalProbe-$label-${runDir.name}"
-    }
+    fun runBaseName(runDir: File): String = DriveNames.runBaseName(RunMeta.load(runDir).name, runDir.name)
 
     /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports. */
-    fun collect(runDir: File, minSpacingM: Double = 50.0): Collected {
-        val c = File(runDir, "ticks.jsonl").useLines { lines ->
+    fun collect(runDir: File, minSpacingM: Double = 50.0): Collected = Collected(
+        File(runDir, "ticks.jsonl").useLines { lines ->
             MapPoints.collect(lines, RunMeta.displayName(runDir), homePlmns(runDir), minSpacingM)
-        }
-        return Collected(c.layers.map { l -> Layer(l.slot, l.carrier, l.link, l.points.map(::toApp)) }, c.skippedNoGps)
-    }
+        })
 
     /**
      * One second's map points (slot, layer carrier name, point), judged by the same rules as the
@@ -59,7 +60,7 @@ object GeoJsonExport {
      */
     fun tickPoints(tick: JSONObject, drive: String, homePlmn: Map<Int, String>): List<Triple<Int, String, Point>> {
         val t = MapPoints.parse(tick.toString()) ?: return emptyList()
-        return MapPoints.tickPoints(t, drive, homePlmn).map { Triple(it.slot, it.carrier, toApp(it.point)) }
+        return MapPoints.tickPoints(t, drive, homePlmn).map { Triple(it.slot, it.carrier, Point(it.point)) }
     }
 
     /** Each SIM's home network code (MCC+MNC) from device.json, by slot. */
@@ -70,7 +71,9 @@ object GeoJsonExport {
     fun networkLabel(display: JSONObject?, hasNr: Boolean, hasLte: Boolean, legacy: String?): String =
         MapPoints.networkLabel(display?.optInt("networkType", 0), display?.optInt("override", 0), hasNr, hasLte, legacy)
 
-    private fun toApp(p: MapPoints.Point) = Point(JSONObject(p.feature.toString()), p.symbol, p.link)
-
-    private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').ifEmpty { "SIM" }
+    /** Writes export files into [outDir]. */
+    internal fun write(outDir: File, files: List<DriveExports.ExportFile>): List<File> {
+        outDir.mkdirs()
+        return files.map { File(outDir, it.name).apply { writeBytes(it.bytes) } }
+    }
 }

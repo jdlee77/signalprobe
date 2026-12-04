@@ -11,6 +11,9 @@ kotlin {
     js {
         nodejs()
         binaries.library()
+        // One self-contained script (see gradle.properties: whole-program), loadable by a plain
+        // <script> tag in DriveViewer.html as well as by Node.js.
+        compilerOptions { moduleKind.set(org.jetbrains.kotlin.gradle.dsl.JsModuleKind.MODULE_UMD) }
     }
     sourceSets {
         commonMain.dependencies {

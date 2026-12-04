@@ -1,0 +1,117 @@
+// Opens dist/DriveViewer.html in a real browser with a made-up two-SIM drive and checks what a
+// staff member relies on: the drive opens, its layers and dead zone show, a moment's details
+// appear, and all three exports download as valid files. Screenshots go to test/out/.
+//   node viewer/build.mjs && node viewer/test/smoke.mjs
+// Uses the Playwright that is installed on the machine (require('playwright')).
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const here = dirname(fileURLToPath(import.meta.url));
+const out = join(here, 'out');
+mkdirSync(out, { recursive: true });
+
+// ---- A made-up drive: 10 minutes heading east from Salem. T-Mobile on SIM 1, FirstNet on SIM 2.
+// Minutes 3-5: SIM 1 loses service, then rides satellite for a minute; SIM 2 stays weak.
+function makeDrive() {
+  const start = Date.parse('2026-12-04T18:00:00Z');
+  const reg = (tech) => [{ domain: 2, transport: 1, accessTech: tech, registered: true }];
+  const lines = [];
+  for (let s = 0; s < 600; s++) {
+    const t = new Date(start + s * 1000).toISOString();
+    const lat = 44.94 + s * 0.00002, lon = -123.03 + s * 0.00025;
+    const min = s / 60;
+    const sim1 = min < 3 || min >= 6
+      ? { slot: 0, carrier: 'T-Mobile', signal: { ageMs: 900, parts: [{ rat: 'LTE', rsrp: min < 3 ? -85 - (s % 20) : -100, rsrq: -10, rssnr: 8 }] },
+          service: { state: 0, operator: 'T-Mobile', operatorNumeric: '310260', roaming: false, registrations: reg(13) }, display: { networkType: 13, override: 0 } }
+      : min < 5
+        ? { slot: 0, carrier: 'T-Mobile', service: { state: 1, operator: '', operatorNumeric: '' } }
+        : { slot: 0, carrier: 'T-Mobile', signal: { ageMs: 1500, parts: [{ rat: 'LTE', rsrp: -121, rsrq: -12 }] },
+            service: { state: 0, operator: 'T-Mobile SpaceX', operatorNumeric: '310830', roaming: true, nonTerrestrial: true, registrations: reg(13) },
+            display: { networkType: 13, override: 0 },
+            satellite: { checks: { androidFlag: true, registrationFlag: true, carrierSatelliteActive: true, carrierSatelliteSignalLevel: 2, networkName: 'T-Mobile SpaceX' } } };
+    const sim2 = { slot: 1, carrier: 'FirstNet', signal: { ageMs: 700, parts: [{ rat: 'NR', ssRsrp: min >= 3 && min < 6 ? -112 : -97, ssSinr: 5 }] },
+      service: { state: 0, operator: 'AT&T', operatorNumeric: '313100', roaming: false, registrations: reg(20) }, display: { networkType: 20, override: 0 } };
+    const tick = { time: t, location: { lat: +lat.toFixed(6), lon: +lon.toFixed(6), accuracyM: 4, ageMs: 300, speedMps: 20 },
+      hex: { road: '8a28f0000000fff', town: '8b28f0000000fff' }, subs: [sim1, sim2] };
+    if (s % 30 === 0) tick.dataCheck = { ok: !(min >= 3 && min < 6), ms: min >= 3 && min < 6 ? 5000 : 150 };
+    lines.push(JSON.stringify(tick));
+  }
+  return {
+    'ticks.jsonl': lines.join('\n') + '\n',
+    'device.json': JSON.stringify({ manufacturer: 'Test', model: 'Phone', android: '17',
+      sims: [{ slot: 0, carrier: 'T-Mobile', mcc: '310', mnc: '260' }, { slot: 1, carrier: 'FirstNet', mcc: '313', mnc: '100' }] }),
+    'meta.json': JSON.stringify({ name: 'Smoke test drive', durationSec: 600 }),
+  };
+}
+
+// A stored (uncompressed) ZIP, enough for the test.
+function zip(files) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = -1; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const parts = [], central = []; let off = 0;
+  const u16 = (v) => Buffer.from([v & 255, v >> 8 & 255]);
+  const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text), n = Buffer.from(name);
+    const head = Buffer.concat([u16(20), u16(0), u16(0), u16(0), u16(0x21), u32(crc(data)), u32(data.length), u32(data.length), u16(n.length), u16(0)]);
+    const local = Buffer.concat([u32(0x04034b50), head, n, data]);
+    central.push(Buffer.concat([u32(0x02014b50), u16(20), head, u16(0), u16(0), u16(0), u32(0), u32(off), n]));
+    parts.push(local); off += local.length;
+  }
+  const cd = Buffer.concat(central);
+  return Buffer.concat([...parts, cd, u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length), u32(cd.length), u32(off), u16(0)]);
+}
+
+const failures = [];
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures.push(what); };
+
+const zipPath = join(out, 'SignalProbe-Smoke-test-drive-20261204-100000.zip');
+writeFileSync(zipPath, zip(makeDrive()));
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, timezoneId: 'America/Los_Angeles', deviceScaleFactor: 1 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error' && !/tile\.openstreetmap|ERR_|net::/.test(m.text())) errors.push(m.text()); });
+await page.goto('file://' + join(here, '..', 'dist', 'DriveViewer.html'));
+check(await page.isVisible('#welcome'), 'welcome screen shows');
+
+await page.setInputFiles('#file-input', zipPath);
+await page.waitForSelector('#workspace:not([hidden])', { timeout: 30000 });
+check((await page.textContent('.drive-name')) === 'Smoke test drive', 'drive listed by its name');
+
+const layers = await page.$$eval('.leaflet-control-layers-overlays label', (l) => l.map((x) => x.innerText.trim().replace(/\s+\d+$/, '')));
+check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite']), 'one map layer per SIM and link type: ' + layers.join(', '));
+check((await page.$$('.leaflet-marker-icon')).length > 50, 'map points drawn');
+
+const problems = await page.$$eval('.problem', (b) => b.map((x) => x.innerText.replace(/\n/g, ' | ')));
+check(problems.length === 1 && /SIM 1 T-Mobile/.test(problems[0]) && /3 min/.test(problems[0]) && /satellite/.test(problems[0]), 'dead zone found: ' + problems.join('; '));
+await page.screenshot({ path: join(out, 'drive.png') });
+
+await page.click('.problem');
+await page.waitForSelector('#second:not([hidden]) .card');
+const cards = await page.$$eval('#second .card-title', (c) => c.map((x) => x.textContent));
+check(cards.includes('SIM 1 T-Mobile · Cell') && cards.includes('SIM 2 FirstNet · Cell'), 'details for the moment: ' + cards.join(', '));
+check(/No Service/.test(await page.textContent('#second')), 'the dead zone moment says No Service');
+await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight');
+check(/second 201 of 600/.test(await page.textContent('#second')), 'arrow keys step through seconds (dead zone starts at second 181, +20)');
+await page.screenshot({ path: join(out, 'moment.png') });
+
+await page.click('.tab[data-tab=drive]');
+for (const [i, name, minEntries] of [[0, 'GeoJSON', 2], [1, 'KMZ', 2], [2, 'TAK', 4]]) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click(`.exports button >> nth=${i}`)]);
+  const p = join(out, dl.suggestedFilename());
+  await dl.saveAs(p);
+  const bytes = readFileSync(p);
+  const entries = bytes.toString('latin1').split('PK\x01\x02').length - 1;
+  check(bytes.readUInt32LE(0) === 0x04034b50 && entries >= minEntries, `${name} export downloads (${dl.suggestedFilename()}, ${entries} files inside)`);
+}
+check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
+await browser.close();
+
+if (failures.length) { console.log(`\n${failures.length} check(s) failed`); process.exit(1); }
+console.log('\nAll checks passed. Screenshots in viewer/test/out/.');

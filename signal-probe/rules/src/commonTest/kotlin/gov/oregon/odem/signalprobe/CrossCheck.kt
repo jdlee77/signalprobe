@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 /**
  * The checkpoint for the shared rules (docs/adr/0005): the app (JVM) and the Drive Test Viewer
  * (JavaScript) must turn the same recording into exactly the same map points. These tests run on
- * both; the sample must give [SampleDrive.EXPECTED] word for word on each.
+ * both; the sample (its map points, KML and TAK manifest) must give [SampleDrive.EXPECTED] word for word on each.
  *
  * With RUN_DIR (a drive folder) and RULES_OUT set, each platform also writes its result for a real
  * drive to RULES_OUT/jvm.json and RULES_OUT/js.json, which must be identical:
@@ -35,6 +35,8 @@ class CrossCheck {
         for (l in c.layers) {
             append("# ${l.title} (${l.points.size} points)\n")
             l.points.forEach { append(it.feature.toString()).append('\n') }
+            append(DriveExports.kml(l))
         }
+        append(DriveExports.manifest(DriveNames.packageUid("20261204-180000"), "Sample drive", c.layers.map { it.title to it.title }))
     }
 }

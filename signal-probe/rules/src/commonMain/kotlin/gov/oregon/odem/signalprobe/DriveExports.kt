@@ -1,0 +1,149 @@
+package gov.oregon.odem.signalprobe
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * The export files for a Drive's Map Layers, made the same way by the app and the Drive Test Viewer:
+ *
+ *  - GeoJSON, one file per layer, for SARTopo/CalTopo or ArcGIS.
+ *  - KMZ, one file per layer, for ATAK/WinTAK/iTAK, Google Earth and ArcGIS. Inside each .kmz:
+ *      doc.kml          - the layer's points in folders by strength, problems first, so a TAK user
+ *                         can show only the dead zones
+ *      icons/<name>.png - the symbols: color is whose network (lighter when roaming), shape is the SIM
+ *                         (SIM 1 dot, other SIMs diamond, satellite ring), and the style's scale is
+ *                         the signal strength. Colors are baked into the images rather than relying on
+ *                         KML icon tinting, which not every viewer honors.
+ *    Each placemark has a title, a pop-up description, a timestamp, and every value as ExtendedData
+ *    (which ArcGIS turns into attribute fields).
+ *  - A TAK data package (ATAK's "Data Package"; older docs say "Mission Package"): one .zip holding
+ *    every layer's KMZ plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one step
+ *    and can be sent to other TAK users or posted to a TAK server. Layout:
+ *      MANIFEST/manifest.xml
+ *      <package uid>/SignalProbe-<run>-SIM1-<carrier>-Cell.kmz …
+ *    The package uid comes from the run name (DriveNames.packageUid), so exporting the same drive
+ *    again replaces the earlier package in TAK.
+ *
+ * @param name the driver's name for the Drive, or null
+ * @param runName the recording's folder name, e.g. "20261203-145018"
+ */
+object DriveExports {
+
+    class ExportFile(val name: String, val bytes: ByteArray)
+
+    fun geoJson(c: MapPoints.Collected, name: String?, runName: String): List<ExportFile> = c.layers.map { layer ->
+        val doc = JsonObject(linkedMapOf(
+            "type" to JsonPrimitive("FeatureCollection"),
+            "name" to JsonPrimitive(layer.title),
+            "features" to JsonArray(layer.points.map { it.feature }),
+        ))
+        ExportFile("${DriveNames.layerBaseName(name, runName, layer)}.geojson", doc.toString().encodeToByteArray())
+    }
+
+    fun kmz(c: MapPoints.Collected, name: String?, runName: String): List<ExportFile> = c.layers.map { layer ->
+        val zip = ZipWriter()
+        // doc.kml must be the first entry: some viewers only read the first .kml they find.
+        zip.add("doc.kml", kml(layer).encodeToByteArray())
+        layer.points.map { it.symbol.icon }.distinct().forEach { icon -> zip.add(iconPath(icon), IconArt.png(icon)) }
+        ExportFile("${DriveNames.layerBaseName(name, runName, layer)}.kmz", zip.finish())
+    }
+
+    /** The whole Drive as one TAK data package, or null when no layer has points. */
+    fun takPackage(c: MapPoints.Collected, name: String?, runName: String): ExportFile? {
+        val kmz = kmz(c, name, runName)
+        if (kmz.isEmpty()) return null
+        val uid = DriveNames.packageUid(runName)
+        val sims = c.layers.map { "SIM ${it.slot + 1} ${it.carrier}" }.distinct().joinToString(", ")
+        val label = name?.takeIf { it.isNotBlank() }
+        val title = if (label != null) "$label ($sims)" else "Signal Probe $runName ($sims)"
+        val zip = ZipWriter()
+        zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(c.layers).map { (f, layer) -> "$uid/${f.name}" to layer.title }).encodeToByteArray())
+        kmz.forEach { zip.add("$uid/${it.name}", it.bytes) }
+        return ExportFile("${DriveNames.runBaseName(name, runName)}-TAK.zip", zip.finish())
+    }
+
+    /** Properties already shown in the title/description or meant only for GeoJSON viewers. */
+    private val notData = setOf("title", "description", "marker-color", "marker-size", "marker-symbol")
+
+    fun iconPath(icon: Icon) = "icons/${icon.fileName}"
+
+    private fun styleId(s: Symbol) = s.icon.fileName.removeSuffix(".png") + "-x" + (s.scale * 100).toInt()
+
+    fun kml(layer: MapPoints.Layer): String {
+        val order = if (layer.link == LinkType.SATELLITE) MapStyle.satelliteGroups else MapStyle.cellGroups
+        val byGroup = layer.points.groupBy { it.symbol.group }
+
+        val sb = StringBuilder()
+        sb.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
+        sb.append("""<kml xmlns="http://www.opengis.net/kml/2.2"><Document>""").append('\n')
+        sb.append("<name>").append(esc(layer.title)).append("</name>\n")
+        layer.points.map { it.symbol }.distinctBy { styleId(it) }.forEach { s ->
+            sb.append("""<Style id="${styleId(s)}"><IconStyle><scale>${decimal(s.scale)}</scale>""")
+            sb.append("""<Icon><href>${iconPath(s.icon)}</href></Icon></IconStyle>""")
+            sb.append("""<LabelStyle><scale>0</scale></LabelStyle></Style>""").append('\n')
+        }
+        for (group in order + (byGroup.keys - order.toSet())) {
+            val points = byGroup[group] ?: continue
+            sb.append("<Folder><name>").append(esc("$group (${points.size})")).append("</name>\n")
+            points.forEach { placemark(sb, it) }
+            sb.append("</Folder>\n")
+        }
+        sb.append("</Document></kml>\n")
+        return sb.toString()
+    }
+
+    private fun placemark(sb: StringBuilder, point: MapPoints.Point) {
+        val p = point.properties
+        val coords = point.feature.obj("geometry").arr("coordinates")
+        fun text(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
+        sb.append("<Placemark>")
+        sb.append("<name>").append(esc(text("title"))).append("</name>")
+        sb.append("<description>").append(esc(text("description").replace("\n", "<br/>"))).append("</description>")
+        text("time").takeIf { it.isNotEmpty() }?.let { sb.append("<TimeStamp><when>").append(esc(it)).append("</when></TimeStamp>") }
+        sb.append("<styleUrl>#").append(styleId(point.symbol)).append("</styleUrl>")
+        sb.append("<ExtendedData>")
+        for ((k, v) in p) {
+            if (k in notData || v is JsonNull) continue
+            val value = (v as? JsonPrimitive)?.content ?: v.toString()
+            sb.append("<Data name=\"").append(esc(k)).append("\"><value>").append(esc(value)).append("</value></Data>")
+        }
+        sb.append("</ExtendedData>")
+        val lon = (coords?.getOrNull(0) as? JsonPrimitive)?.content
+        val lat = (coords?.getOrNull(1) as? JsonPrimitive)?.content
+        sb.append("<Point><coordinates>").append(lon).append(',').append(lat).append("</coordinates></Point>")
+        sb.append("</Placemark>\n")
+    }
+
+    /** @param contents pairs of (path inside the zip, display name) */
+    fun manifest(uid: String, name: String, contents: List<Pair<String, String>>): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
+        append("""<MissionPackageManifest version="2">""").append('\n')
+        append("  <Configuration>\n")
+        append("""    <Parameter name="uid" value="${esc(uid)}"/>""").append('\n')
+        append("""    <Parameter name="name" value="${esc(name)}"/>""").append('\n')
+        append("""    <Parameter name="onReceiveImport" value="true"/>""").append('\n')
+        append("""    <Parameter name="onReceiveDelete" value="false"/>""").append('\n')
+        append("  </Configuration>\n")
+        append("  <Contents>\n")
+        contents.forEach { (path, display) ->
+            append("""    <Content ignore="false" zipEntry="${esc(path)}">""").append('\n')
+            append("""      <Parameter name="name" value="${esc(display)}"/>""").append('\n')
+            append("""      <Parameter name="contentType" value="KML"/>""").append('\n')
+            append("    </Content>\n")
+        }
+        append("  </Contents>\n")
+        append("</MissionPackageManifest>\n")
+    }
+
+    /** XML-escapes text, so a carrier like "AT&T" can't break the file. */
+    fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;").replace("'", "&apos;")
+
+    /** A decimal written the same everywhere: 1.0 stays "1.0" (as the app always wrote it), 0.85 stays "0.85". */
+    private fun decimal(d: Double): String {
+        val whole = d.toLong()
+        return if (d == whole.toDouble()) "$whole.0" else d.toString()
+    }
+}
