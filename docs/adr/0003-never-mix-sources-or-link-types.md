@@ -1,0 +1,3 @@
+# Never aggregate across Source or Link Type
+
+Router roof antennas read stronger than handheld phones, and a satellite link with a "weak" RSRP still delivers texts but a tiny fraction of tower capacity. Averaging them together would make coverage look better than a handheld responder will experience. So Hex Summaries are always computed separately per Source (Phone, Router, future LMR) and per Link Type (Terrestrial, Satellite), and maps show one at a time. We rejected applying a correction factor between phone and router: it would take years of side-by-side data to set fairly, and the separate views answer different questions anyway.

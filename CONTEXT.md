@@ -1,0 +1,104 @@
+# Oregon Cellular Drive Test — Glossary
+
+The shared language for this project. Definitions only; how things are built lives elsewhere.
+
+## Collection
+
+**Drive**
+One collection run, from pressing Start to pressing Stop. Records who drove, which device, which vehicle, when, which Radios were logged, the Phone Placement, and an optional note. Every Reading belongs to exactly one Drive.
+_Not:_ "session", "trip", "run".
+
+**Excluded Drive**
+A Drive an admin has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. Reversible.
+_Not:_ "deleted".
+
+**Vehicle**
+An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description. Links a vehicle's Phone Drives to its Router Drives.
+
+**Router Drive**
+The Drive that Router Readings belong to: one per router per calendar day, created automatically (no one presses Start).
+
+**Reading**
+One timestamped record of signal and position, from one Source and one Radio. On a map a Reading appears as a point; Cradlepoint calls it a "sample". All three refer to this.
+_Not:_ "point", "sample", "measurement" (as a noun for the record).
+
+**Source**
+The kind of equipment that produced a Reading:
+- **Phone** — handheld Android running our app.
+- **Router** — vehicle Cradlepoint, roof antenna.
+- _(Future: **LMR** — land mobile radio logging equipment. Not built; reserved.)_
+Readings from different Sources are never averaged together.
+
+**Radio**
+One independently measurable connection on a device, chosen by the driver at the start of each Drive:
+- **Cellular** — one per SIM/eSIM subscription, identified by carrier and slot.
+- **Satellite** — a direct-to-cell satellite link (e.g. T-Mobile/Starlink). Where the device exposes no signal numbers, only whether satellite mode is on. It may share a SIM with a Cellular Radio (T-Satellite rides on the T-Mobile SIM); it is still a separate Radio.
+Positioning (GPS/GNSS) is _not_ a Radio; its quality is recorded on every Reading as Position Quality.
+Wi-Fi and Bluetooth are out of scope.
+
+**Link Type**
+Whether a Reading's connection is **Terrestrial** (a tower) or **Satellite**. Terrestrial and Satellite Readings are never mixed on a map or in a Hex Summary.
+
+**Phone Placement**
+Where the phone sat during a Drive: **Dash mount**, **Seat/console**, **Pocket/bag**, or **External antenna**. Required at Start; Hex Summaries can be filtered by it.
+
+**Position Quality**
+How trustworthy a Reading's location is: reported accuracy and number of positioning satellites used.
+
+**Data Check**
+A small periodic test (every ~30 s) of whether data actually gets through, recording success and response time. Stored on the Reading taken at that moment.
+
+**Map Layer**
+The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
+_Not:_ "overlay" (that is what a map app calls an imported file).
+
+## Signal status
+
+**Service Status** — one of:
+- **In Service** — connected to the Radio's own network.
+- **Degraded** — In Service, but signal weaker than −115 dBm.
+- **Emergency Only** — can reach 911 via another network, nothing else.
+- **No Service** — no network at all.
+
+Readings taken with the radio switched off (e.g. airplane mode) are discarded, not recorded as No Service.
+
+**Satellite Fallback**
+A place where a Cellular Radio has No Service but a Satellite Radio is available. The Cellular Reading still says No Service, even when the same SIM is connected through satellite; the Satellite Reading records the satellite link separately.
+Satellite Readings appear on a map only where the device was actually connected to satellite. "Satellite available, not connected" is recorded but not shown.
+
+**Signal Metric**
+The number that sets a Reading's color: LTE RSRP, or 5G SS-RSRP when on 5G. Readings on 3G/2G get a fixed "legacy" color. Each Reading records which metric was used.
+
+**Color Band**
+The strength level of a Reading, from the Signal Metric and Service Status: Strong > −90 · Fair −90 to −105 · Weak −105 to −115 · Degraded < −115 · Emergency Only · No Service · Legacy network.
+On Hex maps it is shown as color: Green · Yellow · Orange · Red · Purple · Black · Grey.
+On Reading maps it is shown as Strength Size, because color there is the Network Color.
+
+**Network Color**
+The color of a Reading on a Reading map: whose network carried it. T-Mobile magenta · AT&T/FirstNet light blue · Verizon red · any other carrier gold · a lighter shade of the SIM's own carrier color when Roaming · dark blue for Satellite (any provider) · white for Emergency Only · black for No Service.
+
+**Strength Size**
+On a Reading map, a Reading's dot size from its Color Band: Strong largest, Degraded smallest but never below about two-thirds of Strong. Weak and Degraded dots carry a black outline so problem spots stay easy to see. A Satellite Reading is a ring whose thickness follows the satellite signal level.
+
+**Roaming**
+A Cellular Reading taken on a network other than the SIM's own carrier's. A FirstNet SIM on AT&T is not Roaming.
+
+**Reading map** / **Hex map**
+A Reading map draws every Reading as a point (exports, a single Drive). A Hex map draws Hex Summaries. Each Map Layer of a Reading map is grouped by Color Band so the weak levels can be shown alone.
+
+**Signal Age**
+How old the signal value on a Reading is. The modem refreshes less often than we log (and a standby SIM may refresh rarely), so consecutive Readings can repeat one value.
+
+## Location and aggregation
+
+**Hex**
+A fixed H3 hexagon cell. Every Reading carries its Hex ID at two sizes: **Road Hex** (H3 res 10, ~66 m edge, ~130 m across) and **Town Hex** (H3 res 11, ~25 m edge, ~50 m across). Same place → same Hex ID forever.
+
+**Hex Summary**
+Aggregated signal for one Hex, per Source, Radio/carrier, Link Type, and calendar month. Holds the **median** and **worst 10%** of the Signal Metric. Contains no times, people, or vehicles, so it may be shared outside ODEM; raw Readings and Drives stay internal.
+
+**Low Confidence**
+A Hex Summary built from fewer than 5 Readings or fewer than 2 Drives.
+
+**Season**
+A display grouping of months (default: Winter Dec–Feb, Spring Mar–May, Summer Jun–Aug, Fall Sep–Nov). Not stored; any grouping can be built from months.
