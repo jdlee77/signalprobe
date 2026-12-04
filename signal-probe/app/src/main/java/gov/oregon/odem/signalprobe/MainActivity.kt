@@ -9,10 +9,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -41,7 +38,6 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -248,8 +244,8 @@ class MainActivity : Activity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> exportMapPoints("GeoJSON", dir) { GeoJsonExport.export(it, File(cacheDir, "geojson")) }
-                    1 -> exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz"), dotIcons()) }
-                    2 -> exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak"), dotIcons()) }
+                    1 -> exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz")) }
+                    2 -> exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak")) }
                     3 -> shareRaw(dir)
                     4 -> rename(dir)
                     5 -> confirmDelete(dir)
@@ -476,20 +472,6 @@ class MainActivity : Activity() {
                 }, "Send map points"))
             }
         }.start()
-    }
-
-    /** A 32 px dot per color band, with a thin outline so black and yellow dots stay visible on any map. */
-    private fun dotIcons(): Map<Band, ByteArray> = Band.entries.associateWith { band ->
-        val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(band.hex) }
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 3f
-            color = if (band == Band.BLACK) Color.WHITE else Color.parseColor("#202020")
-        }
-        canvas.drawCircle(16f, 16f, 13f, fill)
-        canvas.drawCircle(16f, 16f, 13f, ring)
-        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     private fun saveToDownloads(file: File, mime: String): Uri? {

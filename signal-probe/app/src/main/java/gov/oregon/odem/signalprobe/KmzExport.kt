@@ -1,93 +1,88 @@
 package gov.oregon.odem.signalprobe
 
-import org.json.JSONObject
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Writes the same per-SIM points as [GeoJsonExport] as KMZ, for ATAK/WinTAK/iTAK, Google Earth and ArcGIS.
+ * Writes the same Map Layers as [GeoJsonExport] as KMZ, one file per layer, for ATAK/WinTAK/iTAK,
+ * Google Earth and ArcGIS.
  *
  * Inside each .kmz (a zip):
- *   doc.kml          - one folder per color band, so a TAK user can show only dead zones, say
- *   dots/<band>.png  - a pre-colored dot per band. Colors are baked into the images rather than
- *                      relying on KML icon tinting, which not every viewer honors.
+ *   doc.kml          - the layer's points in folders by strength, problems first, so a TAK user
+ *                      can show only the dead zones
+ *   icons/<name>.png - the symbols: color is whose network (lighter when roaming), shape is the SIM
+ *                      (SIM 1 dot, other SIMs diamond, satellite ring), and the style's scale is
+ *                      the signal strength. Colors are baked into the images rather than relying on
+ *                      KML icon tinting, which not every viewer honors.
  *
  * Each placemark has a title, a pop-up description, a timestamp, and every value as ExtendedData
  * (which ArcGIS turns into attribute fields).
  */
 object KmzExport {
 
-    /** Bands in the order folders appear: problems first. */
-    private val folderOrder = listOf(Band.BLACK, Band.PURPLE, Band.RED, Band.ORANGE, Band.YELLOW, Band.GREEN, Band.GREY)
-
     /** Properties already shown in the title/description or meant only for GeoJSON viewers. */
-    private val notData = setOf("title", "description", "marker-color", "marker-symbol")
+    private val notData = setOf("title", "description", "marker-color", "marker-size", "marker-symbol")
 
-    /**
-     * @param icons PNG bytes for each band's dot (drawn by the app; any bytes work in tests)
-     */
-    fun export(runDir: File, outDir: File, icons: Map<Band, ByteArray>, minSpacingM: Double = 50.0): GeoJsonExport.Result =
-        exportCollected(runDir, GeoJsonExport.collect(runDir, minSpacingM), outDir, icons)
+    fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): GeoJsonExport.Result =
+        exportCollected(runDir, GeoJsonExport.collect(runDir, minSpacingM), outDir)
 
     /** Writes already-collected layers, so callers that also need the layers read the recording once. */
-    fun exportCollected(runDir: File, c: GeoJsonExport.Collected, outDir: File, icons: Map<Band, ByteArray>): GeoJsonExport.Result {
+    fun exportCollected(runDir: File, c: GeoJsonExport.Collected, outDir: File): GeoJsonExport.Result {
         outDir.mkdirs()
         val files = c.layers.map { layer ->
-            val name = GeoJsonExport.baseName(runDir, layer)
-            File(outDir, "$name.kmz").also { f ->
+            File(outDir, "${GeoJsonExport.baseName(runDir, layer)}.kmz").also { f ->
                 ZipOutputStream(f.outputStream()).use { zip ->
                     // doc.kml must be the first entry: some viewers only read the first .kml they find.
                     zip.putNextEntry(ZipEntry("doc.kml"))
-                    zip.write(kml(name, layer).toByteArray(Charsets.UTF_8))
+                    zip.write(kml(layer).toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
-                    icons.forEach { (band, png) ->
-                        zip.putNextEntry(ZipEntry(iconPath(band))); zip.write(png); zip.closeEntry()
+                    layer.points.map { it.symbol.icon }.distinct().forEach { icon ->
+                        zip.putNextEntry(ZipEntry(iconPath(icon))); zip.write(IconArt.png(icon)); zip.closeEntry()
                     }
                 }
             }
         }
-        return GeoJsonExport.Result(files, c.layers.map { it.features.length() }, c.skippedNoGps)
+        return GeoJsonExport.Result(files, c.layers.map { it.points.size }, c.skippedNoGps)
     }
 
-    fun iconPath(band: Band) = "dots/${band.name.lowercase()}.png"
+    fun iconPath(icon: Icon) = "icons/${icon.fileName}"
 
-    fun kml(docName: String, layer: GeoJsonExport.Layer): String {
-        val byBand = linkedMapOf<Band, MutableList<JSONObject>>()
-        for (i in 0 until layer.features.length()) {
-            val f = layer.features.getJSONObject(i)
-            val hex = f.getJSONObject("properties").getString("marker-color")
-            val band = Band.entries.firstOrNull { it.hex == hex } ?: Band.GREY
-            byBand.getOrPut(band) { mutableListOf() }.add(f)
-        }
+    private fun styleId(s: Symbol) = icon(s).removeSuffix(".png") + "-x" + (s.scale * 100).toInt()
+    private fun icon(s: Symbol) = s.icon.fileName
+
+    fun kml(layer: GeoJsonExport.Layer): String {
+        val order = if (layer.link == LinkType.SATELLITE) MapStyle.satelliteGroups else MapStyle.cellGroups
+        val byGroup = layer.points.groupBy { it.symbol.group }
 
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         sb.append("""<kml xmlns="http://www.opengis.net/kml/2.2"><Document>""").append('\n')
-        sb.append("<name>").append(esc(docName)).append("</name>\n")
-        for (band in Band.entries) {
-            sb.append("""<Style id="${band.name.lowercase()}"><IconStyle><scale>0.7</scale>""")
-            sb.append("""<Icon><href>${iconPath(band)}</href></Icon></IconStyle>""")
+        sb.append("<name>").append(esc(layer.title)).append("</name>\n")
+        layer.points.map { it.symbol }.distinctBy { styleId(it) }.forEach { s ->
+            sb.append("""<Style id="${styleId(s)}"><IconStyle><scale>${s.scale}</scale>""")
+            sb.append("""<Icon><href>${iconPath(s.icon)}</href></Icon></IconStyle>""")
             sb.append("""<LabelStyle><scale>0</scale></LabelStyle></Style>""").append('\n')
         }
-        for (band in folderOrder) {
-            val features = byBand[band] ?: continue
-            sb.append("<Folder><name>").append(esc("${band.label} (${features.size})")).append("</name>\n")
-            features.forEach { placemark(sb, band, it) }
+        for (group in order + (byGroup.keys - order.toSet())) {
+            val points = byGroup[group] ?: continue
+            sb.append("<Folder><name>").append(esc("$group (${points.size})")).append("</name>\n")
+            points.forEach { placemark(sb, it) }
             sb.append("</Folder>\n")
         }
         sb.append("</Document></kml>\n")
         return sb.toString()
     }
 
-    private fun placemark(sb: StringBuilder, band: Band, f: JSONObject) {
+    private fun placemark(sb: StringBuilder, point: GeoJsonExport.Point) {
+        val f = point.feature
         val p = f.getJSONObject("properties")
         val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
         sb.append("<Placemark>")
         sb.append("<name>").append(esc(p.optString("title"))).append("</name>")
         sb.append("<description>").append(esc(p.optString("description").replace("\n", "<br/>"))).append("</description>")
         p.optString("time").takeIf { it.isNotEmpty() }?.let { sb.append("<TimeStamp><when>").append(esc(it)).append("</when></TimeStamp>") }
-        sb.append("<styleUrl>#").append(band.name.lowercase()).append("</styleUrl>")
+        sb.append("<styleUrl>#").append(styleId(point.symbol)).append("</styleUrl>")
         sb.append("<ExtendedData>")
         p.keys().forEach { k ->
             if (k in notData || p.isNull(k)) return@forEach

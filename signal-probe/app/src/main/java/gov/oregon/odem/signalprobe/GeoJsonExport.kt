@@ -7,21 +7,32 @@ import kotlin.math.cos
 import kotlin.math.sqrt
 
 /**
- * Turns a recording's ticks.jsonl into one GeoJSON file per SIM, for SARTopo/CalTopo or ArcGIS.
+ * Turns a recording's ticks.jsonl into Map Layers (one per SIM and Link Type) and writes each as
+ * GeoJSON, for SARTopo/CalTopo or ArcGIS.
  *
- * Each point carries its color in "marker-color" (which CalTopo reads), a short "title", a
- * human-readable "description" (shown in CalTopo pop-ups), and every value as its own property
- * (shown in ArcGIS pop-ups).
+ * Each point is colored by whose network carried it ("marker-color") and sized by signal strength
+ * ("marker-size", CalTopo's numeric size), per CONTEXT.md: Network Color and Strength Size. It also
+ * has a short "title", a readable "description" (CalTopo pop-ups) and every value as its own
+ * property (ArcGIS pop-ups).
  *
- * To keep the map responsive, a point is written only when the phone has moved [minSpacingM]
- * since the last point for that SIM, or the color/status changed. Dead zone edges are never thinned.
+ * While a SIM is connected through satellite, its Cell layer records No Service at that spot and the
+ * reading goes to the SIM's Satellite layer instead.
+ *
+ * To keep the map responsive, a point is written only when the phone has moved [minSpacingM] since
+ * the layer's last point, or the point's color or strength changed. Dead zone edges are never thinned.
  */
 object GeoJsonExport {
 
     data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int)
 
-    /** One SIM's map points, already thinned. Each feature's "properties" hold every value. */
-    class Layer(val slot: Int, val carrier: String, val features: JSONArray)
+    class Point(val feature: JSONObject, val symbol: Symbol, val link: LinkType)
+
+    /** One Map Layer's points, already thinned. Each feature's "properties" hold every value. */
+    class Layer(val slot: Int, val carrier: String, val link: LinkType, val points: List<Point>) {
+        /** "SIM 1 T-Mobile · Cell" */
+        val title get() = "SIM ${slot + 1} $carrier · ${link.label}"
+        val features: JSONArray get() = JSONArray().also { a -> points.forEach { a.put(it.feature) } }
+    }
     class Collected(val layers: List<Layer>, val skippedNoGps: Int)
 
     fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
@@ -29,14 +40,16 @@ object GeoJsonExport {
         val c = collect(runDir, minSpacingM)
         val files = c.layers.map { layer ->
             File(outDir, "${baseName(runDir, layer)}.geojson").apply {
-                writeText(JSONObject().put("type", "FeatureCollection").put("features", layer.features).toString())
+                writeText(JSONObject().put("type", "FeatureCollection").put("name", layer.title)
+                    .put("features", layer.features).toString())
             }
         }
-        return Result(files, c.layers.map { it.features.length() }, c.skippedNoGps)
+        return Result(files, c.layers.map { it.points.size }, c.skippedNoGps)
     }
 
     /** File name shared by every export format, without extension. */
-    fun baseName(runDir: File, layer: Layer) = "${runBaseName(runDir)}-SIM${layer.slot + 1}-${safe(layer.carrier)}"
+    fun baseName(runDir: File, layer: Layer) =
+        "${runBaseName(runDir)}-SIM${layer.slot + 1}-${safe(layer.carrier)}-${layer.link.label}"
 
     /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
     fun runBaseName(runDir: File): String {
@@ -44,11 +57,12 @@ object GeoJsonExport {
         return if (label == null) "SignalProbe-${runDir.name}" else "SignalProbe-$label-${runDir.name}"
     }
 
-    /** Reads ticks.jsonl into per-SIM point layers, used by both the GeoJSON and KMZ exports. */
+    /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports. */
     fun collect(runDir: File, minSpacingM: Double = 50.0): Collected {
-        val bySim = linkedMapOf<Int, SimLayer>()   // key: SIM slot
+        val layers = linkedMapOf<Pair<Int, LinkType>, LayerBuilder>()
         var skippedNoGps = 0
         val drive = RunMeta.displayName(runDir)
+        val homePlmn = homePlmns(runDir)
 
         File(runDir, "ticks.jsonl").forEachLine { line ->
             val tick = try { JSONObject(line) } catch (_: Exception) { return@forEachLine }
@@ -59,32 +73,47 @@ object GeoJsonExport {
             for (i in 0 until subs.length()) {
                 val sub = subs.getJSONObject(i)
                 val slot = sub.optInt("slot")
-                val layer = bySim.getOrPut(slot) { SimLayer(slot, sub.optString("carrier", "SIM")) }
-                val f = feature(tick, sub, lat, lon, drive) ?: continue
-                layer.offer(f, lat, lon, minSpacingM)
+                val carrier = sub.optString("carrier", "SIM")
+                val home = MapStyle.homeNetwork(carrier, homePlmn[slot])
+                for (point in points(tick, sub, lat, lon, drive, home)) {
+                    layers.getOrPut(slot to point.link) { LayerBuilder(slot, carrier, point.link) }.offer(point, lat, lon, minSpacingM)
+                }
             }
         }
-        return Collected(bySim.values.map { Layer(it.slot, it.carrier, it.features) }, skippedNoGps)
+        // Each SIM's Cell layer, then its Satellite layer.
+        val ordered = layers.values.sortedWith(compareBy({ it.slot }, { it.link.ordinal }))
+        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points) }, skippedNoGps)
     }
 
-    private class SimLayer(val slot: Int, val carrier: String) {
-        val features = JSONArray()
+    /** Each SIM's home network code (MCC+MNC) from device.json, by slot. */
+    private fun homePlmns(runDir: File): Map<Int, String> = try {
+        val sims = JSONObject(File(runDir, "device.json").readText()).optJSONArray("sims") ?: JSONArray()
+        (0 until sims.length()).map { sims.getJSONObject(it) }.mapNotNull { s ->
+            val mcc = s.optString("mcc"); val mnc = s.optString("mnc")
+            if (mcc.isEmpty() || mcc == "null") null else s.optInt("slot") to mcc + mnc
+        }.toMap()
+    } catch (_: Exception) { emptyMap() }
+
+    private class LayerBuilder(val slot: Int, val carrier: String, val link: LinkType) {
+        val points = mutableListOf<Point>()
         private var lastLat = Double.NaN
         private var lastLon = Double.NaN
-        private var lastBand: String? = null
+        private var lastLook: Symbol? = null
 
-        fun offer(f: JSONObject, lat: Double, lon: Double, minSpacingM: Double) {
-            val band = f.getJSONObject("properties").getString("marker-color")
+        fun offer(p: Point, lat: Double, lon: Double, minSpacingM: Double) {
             val moved = lastLat.isNaN() || metersBetween(lastLat, lastLon, lat, lon) >= minSpacingM
-            if (moved || band != lastBand) {
-                features.put(f); lastLat = lat; lastLon = lon; lastBand = band
+            val look = p.symbol
+            if (moved || look.icon != lastLook?.icon || look.scale != lastLook?.scale) {
+                points += p; lastLat = lat; lastLon = lon; lastLook = look
             }
         }
     }
 
-    private fun feature(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double, drive: String): JSONObject? {
+    /** The SIM's Cell point, plus a Satellite point while it is connected through satellite. */
+    private fun points(tick: JSONObject, sub: JSONObject, lat: Double, lon: Double, drive: String, home: Network): List<Point> {
         val service = sub.optJSONObject("service")
         val state = service?.let { if (it.has("state")) it.getInt("state") else null }
+        if (state == ColorBand.STATE_POWER_OFF) return emptyList()
         var lte: JSONObject? = null; var nr: JSONObject? = null; var legacyRat: String? = null
         sub.optJSONObject("signal")?.optJSONArray("parts")?.let { parts ->
             for (i in 0 until parts.length()) {
@@ -92,37 +121,65 @@ object GeoJsonExport {
                 when (p.optString("rat")) { "LTE" -> lte = p; "NR" -> nr = p; else -> legacyRat = p.optString("rat") }
             }
         }
-        val c = ColorBand.classify(state, lte.int("rsrp"), nr.int("ssRsrp")) ?: return null
         val satObj = sub.optJSONObject("satellite")
         val satellite = satObj?.optBoolean("connected", false) == true || service?.optBoolean("nonTerrestrial", false) == true
-        // With no service, the last-seen network type would be misleading.
-        val network = if (c.status == ServiceStatus.NO_SERVICE) "None"
-            else networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
-        val carrier = service?.optString("operator").orEmpty().ifEmpty { sub.optString("carrier") }
+        val operator = service?.optString("operator").orEmpty().let { if (it == "null") "" else it }
+        val roaming = service?.optBoolean("roaming", false) == true
 
+        val out = mutableListOf<Point>()
+
+        // Cell: on satellite there is no tower, so the Cell layer says No Service here.
+        val cellClass = if (satellite) Classified(ServiceStatus.NO_SERVICE, Band.BLACK, null, null)
+            else ColorBand.classify(state, lte.int("rsrp"), nr.int("ssRsrp")) ?: return emptyList()
+        val cellRoaming = roaming && cellClass.status != ServiceStatus.NO_SERVICE && cellClass.status != ServiceStatus.EMERGENCY_ONLY
+        val cellSym = MapStyle.cell(sub.optInt("slot"), cellClass.band, home, cellRoaming)
+        val network = if (cellClass.status == ServiceStatus.NO_SERVICE) "None"
+            else networkLabel(sub.optJSONObject("display"), nr != null, lte != null, legacyRat)
+        val cellCarrier = if (satellite) sub.optString("carrier") else operator.ifEmpty { sub.optString("carrier") }
+        val cell = base(tick, sub, drive, LinkType.CELL, cellCarrier, network, cellSym, home)
+            .put("roaming", cellRoaming)
+            .put("serviceStatus", cellClass.status.label)
+            .put("signalMetric", cellClass.metric ?: JSONObject.NULL)
+            .put("signalDbm", cellClass.value ?: JSONObject.NULL)
+        if (!satellite) signalValues(cell, sub, lte, nr)
+        if (satellite) cell.put("note", "Connected through satellite here; no tower service")
+        val dbm = cellClass.value?.let { "$it dBm" } ?: cellClass.status.label
+        finish(cell, "$dbm $cellCarrier${if (cellRoaming) " (roaming)" else ""}", cellSym, lte, nr)
+        out += Point(feature(lat, lon, cell), cellSym, LinkType.CELL)
+
+        if (satellite) {
+            val checks = satObj?.optJSONObject("checks")
+            val level = checks?.let { if (it.isNull("carrierSatelliteSignalLevel")) null else it.optInt("carrierSatelliteSignalLevel") }
+            val satSym = MapStyle.satellite(level)
+            val satName = operator.ifEmpty { "Satellite" }
+            val p = base(tick, sub, drive, LinkType.SATELLITE, satName, "Satellite", satSym, home)
+                .put("serviceStatus", ServiceStatus.IN_SERVICE.label)
+                .put("satelliteDetectedBy", satObj?.optString("detectedBy")?.takeIf { it.isNotEmpty() && it != "null" } ?: "Android flag")
+                .put("satelliteLevel", level ?: JSONObject.NULL)
+                .put("satelliteSignal", level?.let { NtnWatcher.levelName(it) } ?: JSONObject.NULL)
+            signalValues(p, sub, lte, nr)
+            finish(p, "SAT ${level?.let { "level $it" } ?: "level ?"} $satName", satSym, lte, nr)
+            out += Point(feature(lat, lon, p), satSym, LinkType.SATELLITE)
+        }
+        return out
+    }
+
+    private fun base(tick: JSONObject, sub: JSONObject, drive: String, link: LinkType, carrier: String,
+                     network: String, sym: Symbol, home: Network): JSONObject {
+        val slot = sub.optInt("slot")
         val p = JSONObject()
             .put("drive", drive)
+            .put("layer", "SIM ${slot + 1} ${sub.optString("carrier")} · ${link.label}")
             .put("time", tick.optString("time"))
-            .put("sim", sub.optInt("slot") + 1)
+            .put("sim", slot + 1)
+            .put("simCarrier", sub.optString("carrier"))
+            .put("homeNetwork", home.label)
             .put("carrier", carrier)
             .put("network", network)
-            .put("linkType", if (satellite) "Satellite" else "Terrestrial")
-            .put("satelliteDetectedBy", satObj?.optString("detectedBy")?.takeIf { satellite && it.isNotEmpty() && it != "null" }
-                ?: if (satellite) "Android flag" else JSONObject.NULL)
-            .put("satelliteSignal", satObj?.optJSONObject("checks")?.let { ch ->
-                if (!satellite || ch.isNull("carrierSatelliteSignalLevel")) null
-                else NtnWatcher.levelName(ch.getInt("carrierSatelliteSignalLevel"))
-            } ?: JSONObject.NULL)
-            .put("serviceStatus", c.status.label)
-            .put("colorBand", c.band.label)
-            .put("signalMetric", c.metric ?: JSONObject.NULL)
-            .put("signalDbm", c.value ?: JSONObject.NULL)
-            .put("lteRsrp", lte.int("rsrp") ?: JSONObject.NULL)
-            .put("lteRsrq", lte.int("rsrq") ?: JSONObject.NULL)
-            .put("lteSinr", lte.int("rssnr") ?: JSONObject.NULL)
-            .put("nrSsRsrp", nr.int("ssRsrp") ?: JSONObject.NULL)
-            .put("nrSsSinr", nr.int("ssSinr") ?: JSONObject.NULL)
-            .put("signalAgeMs", sub.optJSONObject("signal")?.opt("ageMs") ?: JSONObject.NULL)
+            .put("linkType", if (link == LinkType.SATELLITE) "Satellite" else "Terrestrial")
+            .put("colorMeaning", sym.colorMeaning)
+            .put("strength", sym.strength)
+            .put("colorBand", sym.group)
             .put("gpsAccuracyM", tick.getJSONObject("location").opt("accuracyM"))
             .put("speedMph", tick.getJSONObject("location").optDouble("speedMps", Double.NaN)
                 .let { if (it.isNaN()) JSONObject.NULL else Math.round(it * 2.23694) })
@@ -131,25 +188,40 @@ object GeoJsonExport {
         tick.optJSONObject("dataCheck")?.let {
             p.put("dataCheckOk", it.optBoolean("ok")).put("dataCheckMs", it.optLong("ms"))
         }
+        return p
+    }
 
-        val dbm = c.value?.let { "$it dBm" } ?: c.status.label
-        p.put("title", "${if (satellite) "SAT " else ""}$dbm $carrier")
+    private fun signalValues(p: JSONObject, sub: JSONObject, lte: JSONObject?, nr: JSONObject?) {
+        p.put("lteRsrp", lte.int("rsrp") ?: JSONObject.NULL)
+            .put("lteRsrq", lte.int("rsrq") ?: JSONObject.NULL)
+            .put("lteSinr", lte.int("rssnr") ?: JSONObject.NULL)
+            .put("nrSsRsrp", nr.int("ssRsrp") ?: JSONObject.NULL)
+            .put("nrSsSinr", nr.int("ssSinr") ?: JSONObject.NULL)
+            .put("signalAgeMs", sub.optJSONObject("signal")?.opt("ageMs") ?: JSONObject.NULL)
+    }
+
+    private fun finish(p: JSONObject, title: String, sym: Symbol, lte: JSONObject?, nr: JSONObject?) {
+        val sat = p.getString("linkType") == "Satellite"
+        p.put("title", title)
         p.put("description", buildString {
-            append("$drive\n${p.getString("time")}\n")
-            append("SIM ${p.getInt("sim")}: $carrier, $network, ${p.getString("linkType")}\n")
-            append("Status: ${c.status.label} (${c.band.label})\n")
-            if (lte != null) append("LTE RSRP ${v(lte.int("rsrp"))}, RSRQ ${v(lte.int("rsrq"))}, SINR ${v(lte.int("rssnr"))}\n")
-            if (nr != null) append("5G SS-RSRP ${v(nr.int("ssRsrp"))}, SINR ${v(nr.int("ssSinr"))}\n")
+            append("${p.getString("drive")}\n${p.getString("time")}\n")
+            append("${p.getString("layer")}\n")
+            append("Network: ${p.getString("colorMeaning")}${if (!sat) ", ${p.getString("network")}" else " (${p.getString("carrier")})"}\n")
+            append("Strength: ${sym.strength}\n")
+            if (p.has("lteRsrp") && lte != null) append("LTE RSRP ${v(lte.int("rsrp"))}, RSRQ ${v(lte.int("rsrq"))}, SINR ${v(lte.int("rssnr"))}\n")
+            if (p.has("nrSsRsrp") && nr != null) append("5G SS-RSRP ${v(nr.int("ssRsrp"))}, SINR ${v(nr.int("ssSinr"))}\n")
+            if (p.has("note")) append("${p.getString("note")}\n")
             append("GPS ±${p.opt("gpsAccuracyM")} m")
             if (p.has("dataCheckOk")) append("\nData check: ${if (p.getBoolean("dataCheckOk")) "OK" else "FAILED"} (${p.getLong("dataCheckMs")} ms)")
         })
-        p.put("marker-color", c.band.hex)
+        p.put("marker-color", sym.icon.hex)
+        p.put("marker-size", sym.markerSize)
         p.put("marker-symbol", "point")
-
-        return JSONObject().put("type", "Feature")
-            .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(lon).put(lat)))
-            .put("properties", p)
     }
+
+    private fun feature(lat: Double, lon: Double, p: JSONObject) = JSONObject().put("type", "Feature")
+        .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(lon).put(lat)))
+        .put("properties", p)
 
     /** TelephonyManager network types: 13 LTE, 20 NR; display override 3 = 5G NSA, 5 = 5G+ / mmWave. */
     fun networkLabel(display: JSONObject?, hasNr: Boolean, hasLte: Boolean, legacy: String?): String {

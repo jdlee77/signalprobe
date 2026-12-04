@@ -2,7 +2,7 @@
 
 A throwaway Android app that records everything a phone reports about its radios, so we learn what real ODEM phones can measure before building the drive test app. See `../docs/phase-1-plan.md`, milestone M1.
 
-It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
+It is not the real app: no map on screen and no ArcGIS. It records, and exports files for map apps.
 
 ## What it answers
 
@@ -17,7 +17,7 @@ It is not the real app: no map, no ArcGIS, no colors. Just Start, Stop, Share.
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.7.1.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.8.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -36,30 +36,39 @@ One loop of 30–60 minutes per phone:
 
 When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters"). Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
+## How the map points look (every export)
+
+Each drive is split into **map layers**: one per SIM, plus a separate **Satellite** layer for a SIM that used satellite (e.g. T-Satellite). Example: "SIM 1 T-Mobile · Cell", "SIM 1 T-Mobile · Satellite", "SIM 2 FirstNet · Cell". Turn each on and off to compare them.
+
+- **Color = whose network:** T-Mobile magenta · AT&T/FirstNet light blue · Verizon red · other carriers gold · a **lighter shade** of the SIM's own color when **roaming** · **dark blue** for satellite · **white** for emergency only · **black** for no service. Discount brands use their host network's color (Mint/Metro → T-Mobile, Cricket → AT&T, Visible → Verizon).
+- **Size = signal strength:** biggest is Strong (above −90 dBm), then Fair, Weak, Degraded (below −115). Weak and Degraded dots have a **black outline** so problem spots stand out.
+- **Shape = which layer:** SIM 1 is a dot, SIM 2 a larger diamond behind it, satellite a ring around the dot (a thicker ring means a stronger satellite signal).
+- While a SIM is on satellite, its Cell layer shows **No service** there; the satellite reading is in the Satellite layer. Places where satellite was only "available" are not drawn.
+
+A point is kept every 50 m, plus every time its color or size changes, so dead-zone edges are exact while the map stays light. Each point's pop-up lists the layer, time, network, strength, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
+
 ## View a drive on a map (SARTopo / CalTopo)
 
-Tap **tap the drive under Recordings → Export: SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per SIM in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
+Tap **the drive under Recordings → Export: SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per map layer in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
 
-- Points are colored by signal (green, yellow, orange, red, purple for emergency only, black for no service, grey for 3G/2G or no reading).
-- A point is kept every 50 m, plus every time the color changes, so dead-zone edges are exact while the map stays light.
-- Each point's pop-up text lists time, carrier, network, status, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate property for ArcGIS.
+Not yet confirmed: whether SARTopo honors the dot size (`marker-size`). If every dot imports at the same size, tell us; SARTopo exports will then switch to one strength-colored and one network-colored file per layer.
 
 ## View a drive in TAK or Google Earth (KMZ)
 
-Tap **tap the drive under Recordings → Export: TAK / Google Earth map (KMZ)**. You get one `.kmz` file per SIM, with the same points and colors.
+Tap **the drive under Recordings → Export: TAK / Google Earth map (KMZ)**. You get one `.kmz` file per map layer.
 
-- **ATAK:** open the Import Manager and choose the `.kmz`. It appears as an overlay.
-- Points are grouped into folders by color ("No service (30)", "Weak (…)" …), so you can show only the problem spots.
+- **ATAK:** open the Import Manager and choose the `.kmz`. Each file appears as its own overlay.
+- Inside each layer, points are in folders by strength, problems first ("No service (30)", "Degraded (…)", "Weak (…)" …), so you can show only the problem spots.
 - Tap a point for its readout. Every value also rides along as KML ExtendedData, which ArcGIS turns into attribute fields.
-- The colored dots are images inside the file, so they show the same in any viewer, offline.
+- The symbols are images inside the file, so they look the same in any viewer, offline.
 
-`../sample-exports/` has GeoJSON and KMZ files built from **made-up** readings, for trying imports before a real drive.
+`../sample-exports/` has GeoJSON, KMZ and TAK files built from **made-up** readings, for trying imports before a real drive.
 
 ## Send a drive to TAK users (data package)
 
-Tap **tap the drive under Recordings → Export: TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every SIM's KMZ plus a TAK manifest.
+Tap **the drive under Recordings → Export: TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every map layer's KMZ plus a TAK manifest.
 
-- **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu.
+- **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu. Each layer shows up separately in the Overlay Manager.
 - **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server (e.g. ORTAK).
 - Exporting the same drive again gives the package the same ID, so TAK replaces the old copy instead of adding a duplicate.
 

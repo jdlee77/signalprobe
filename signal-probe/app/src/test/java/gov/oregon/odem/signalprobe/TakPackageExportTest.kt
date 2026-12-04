@@ -26,7 +26,7 @@ class TakPackageExportTest {
         val run = tmp.newFolder("20261203-190000")
         java.io.File(run, "ticks.jsonl").writeText((0..3).joinToString("\n") { tick(it) })
 
-        val r = TakPackageExport.export(run, tmp.newFolder("out"), Band.entries.associateWith { byteArrayOf(1) })
+        val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
         assertEquals(listOf("SignalProbe-20261203-190000-TAK.zip"), r.files.map { it.name })
         assertEquals(listOf(8), r.pointsPerFile)   // 4 points x 2 SIMs
@@ -54,6 +54,11 @@ class TakPackageExportTest {
             val kmzInZip = zip.entries().toList().map { it.name }.filter { it.endsWith(".kmz") }
             assertEquals(listed.sorted(), kmzInZip.sorted())
             assertTrue(listed.all { it.startsWith(cfg["uid"] + "/") })
+            val shownNames = (0 until contents.length).map { c ->
+                val ps = (contents.item(c) as Element).getElementsByTagName("Parameter")
+                (0 until ps.length).map { ps.item(it) as Element }.first { it.getAttribute("name") == "name" }.getAttribute("value")
+            }
+            assertEquals(listOf("SIM 1 AT&T · Cell", "SIM 2 FirstNet · Cell"), shownNames)
         }
     }
 
@@ -62,13 +67,13 @@ class TakPackageExportTest {
         java.io.File(run, "ticks.jsonl").writeText((0..1).joinToString("\n") { tick(it) })
         RunMeta("Hwy 20 Sweet Home", null).save(run)
 
-        val r = TakPackageExport.export(run, tmp.newFolder("out"), Band.entries.associateWith { byteArrayOf(1) })
+        val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
         assertEquals("SignalProbe-Hwy-20-Sweet-Home-20261203-190000-TAK.zip", r.files[0].name)
         ZipFile(r.files[0]).use { zip ->
             val xml = zip.getInputStream(zip.getEntry("MANIFEST/manifest.xml")).reader().readText()
             assertTrue(xml.contains("value=\"Hwy 20 Sweet Home (SIM 1 AT&amp;T, SIM 2 FirstNet)\""))
-            assertTrue(zip.entries().toList().any { it.name.endsWith("/SignalProbe-Hwy-20-Sweet-Home-20261203-190000-SIM1-AT-T.kmz") })
+            assertTrue(zip.entries().toList().any { it.name.endsWith("/SignalProbe-Hwy-20-Sweet-Home-20261203-190000-SIM1-AT-T-Cell.kmz") })
         }
     }
 
