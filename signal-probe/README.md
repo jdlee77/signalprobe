@@ -17,7 +17,7 @@ It is not the real app: no map on screen and no ArcGIS. It records, and exports 
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.8.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.8.2.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -94,18 +94,27 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 
 ## Satellite (T-Satellite and similar)
 
-Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roams onto the satellite network. Each SIM is checked three ways every second, and all three results are recorded:
+Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roams onto the satellite network. Each SIM is checked every second, and every check is recorded:
 
 | Check | Needs | Shows as |
 |---|---|---|
-| Android's carrier-satellite report: active, available here, services, signal level 0–4 | Android 17+ | `subs[].satellite.checks.carrierSatellite*` |
 | Android's satellite flag | Android 15+ | `subs[].satellite.checks.androidFlag` |
 | Network registration's satellite flag | Android 15+ | `subs[].satellite.checks.registrationFlag` |
+| Android's carrier-satellite report: active, available here, services, signal level 0–4 | Android 17+ | `subs[].satellite.checks.carrierSatellite*` |
 | Network name contains SpaceX / Starlink / T-Sat / Skylo / satellite | any | `subs[].satellite.checks.nameMatch` |
 
-`device.json` also records each SIM's carrier satellite settings (every carrier setting that mentions satellite or NTN: whether satellite is supported, the satellite network codes, which apps may use satellite data).
+Rules learned from the first real drive (Samsung, Android 17):
+- **Android's satellite flags come first.** When the phone says it is on a satellite network, that wins, even if other data says 5G. On the drive the flags matched the satellite network code (310 830) exactly.
+- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 28 minutes with the screen off and kept saying 5G while the phone was on satellite.
+- Without the flags, a reading registered on 5G is not satellite.
+- **Names count only on phones older than Android 15.** The SIM's own name is never used: the test phone named its T-Mobile SIM "T-Satellite". Layers are named for the home network (T-Mobile) instead.
+- Satellite signal levels outside Android's 0–4 scale are recorded but treated as unknown.
 
-Two phone-wide checks are also recorded: a satellite **data network** (`satelliteNetwork`, Android 15+) and whether the **satellite modem** is switched on (`satelliteModemEnabled`, Android 16+).
+**Frozen signal numbers.** When the signal report stops updating, the cell report (refreshed every 5 s) is used instead. Exports take whichever is newer. A number older than 30 seconds is not used, and the point shows "no fresh reading". Each point records `signalSource` and `signalAgeMs`.
+
+Exports re-judge every reading with these rules, so drives recorded by older versions export correctly when exported again.
+
+`device.json` also records each SIM's carrier satellite settings (every carrier setting that mentions satellite or NTN). Two phone-wide checks are also recorded: a satellite **data network** (`satelliteNetwork`, Android 15+) and whether the **satellite modem** is switched on (`satelliteModemEnabled`, Android 16+).
 
 ## Output files
 
