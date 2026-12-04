@@ -14,14 +14,14 @@ class ReadingSpacingTest {
     private val m = 1.0 / 111_195
 
     /** Second [i] of a T-Mobile SIM, [north] meters up the road from the start, all in road hex "A". */
-    private fun tick(i: Int, north: Double, mps: Double?, rsrp: Int? = -95, noService: Boolean = false, operator: String = "T-Mobile"): JsonObject {
+    private fun tick(i: Int, north: Double, mps: Double?, rsrp: Int? = -95, noService: Boolean = false, operator: String = "T-Mobile", road: String = "A"): JsonObject {
         val sub = if (noService) """{"slot":0,"carrier":"T-Mobile","service":{"state":1,"operator":"","operatorNumeric":""}}"""
         else """{"slot":0,"carrier":"T-Mobile","signal":{"ageMs":900,"parts":[{"rat":"LTE","rsrp":$rsrp,"rsrq":-10}]},""" +
             """"service":{"state":0,"operator":"$operator","operatorNumeric":"${if (operator == "T-Mobile") "310260" else "311480"}","roaming":${operator != "T-Mobile"},$reg},"display":{"networkType":13,"override":0}}"""
         val speed = if (mps == null) "" else ""","speedMps":$mps"""
         val time = "2026-12-04T18:${(i / 60).toString().padStart(2, '0')}:${(i % 60).toString().padStart(2, '0')}.000Z"
         return MapPoints.parse("""{"time":"$time","location":{"lat":${44.94 + north * m},"lon":-123.03,"accuracyM":4,"ageMs":300$speed},""" +
-            """"hex":{"road":"A","town":"At"},"subs":[$sub]}""")!!
+            """"hex":{"road":"$road","town":"${road}t"},"subs":[$sub]}""")!!
     }
 
     private fun readings(ticks: List<JsonObject>, spacing: Int): Int {
@@ -86,5 +86,26 @@ class ReadingSpacingTest {
         val q = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false,
             minReadings = 3, minDrives = 1, spacing = 10)
         assertTrue(HexSummary.summarize(listOf(d), q).single().lowConfidence)   // a long stop is one spot, not sixty
+    }
+
+    private fun hexReadings(ticks: List<JsonObject>, spacing: Int): Map<String, Int> {
+        val d = HexSummary.DriveTallies("a", null, HexSummary.tally(ticks, home))
+        val q = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, spacing = spacing)
+        return HexSummary.summarize(listOf(d), q).associate { it.hex to it.readings }
+    }
+
+    @Test fun aHexOnlyClippedStillShows() {
+        // 50 m spacing at 27 m a second counts every other second; second 3 alone is in hex "B".
+        val ticks = (0 until 8).map { tick(it, it * 27.0, 27.0, road = if (it == 3) "B" else "A") }
+        val n = hexReadings(ticks, 50)
+        assertEquals(1, n["B"])            // second 3 counts as the first in B, though only 27 m on
+        assertEquals(4, n["A"])            // A: 0, 2 (54 m), 4 (first back in A) and 6 (54 m after 4)
+    }
+
+    @Test fun gpsWanderAcrossAHexEdgeWhileParkedCountsOnce() {
+        val ticks = (0 until 40).map { tick(it, if (it % 2 == 0) 0.0 else 8.0, 0.2, road = if (it % 2 == 0) "A" else "B") }
+        val n = hexReadings(ticks, 10)
+        assertEquals(1, n["A"])
+        assertEquals(null, n["B"])         // never moved, so never "drove into" B
     }
 }

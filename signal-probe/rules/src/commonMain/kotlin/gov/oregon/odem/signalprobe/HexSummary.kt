@@ -23,7 +23,8 @@ import kotlin.math.roundToInt
  *    up Readings in one hex. Distance adds up only while the GPS says the vehicle is moving, so a
  *    parked phone's GPS wander doesn't count. A Reading where the service changed (to or from No
  *    Service or Emergency Only, a different network carrying it, or a Radio that just appeared, such
- *    as satellite coming on) always counts. Every spacing in [SPACINGS] is tallied in one pass, so
+ *    as satellite coming on) always counts, and so does the first Reading after driving into a new
+ *    hex, so a hex only clipped between two spaced Readings still shows. Every spacing in [SPACINGS] is tallied in one pass, so
  *    the viewer can switch without reading the Drives again. The Drive's file keeps every Reading.
  *  - Readings are grouped by the SIM's own carrier ("what a FirstNet responder gets here"), roaming
  *    included and counted.
@@ -84,7 +85,8 @@ object HexSummary {
         var prevLon = Double.NaN
         var fixes = 0                        // seconds with a usable fix so far
         val lastSeen = mutableMapOf<Pair<Int, LinkType>, Pair<Int, String>>()     // Radio -> (fix number, service)
-        val lastCounted = mutableMapOf<Triple<Int, LinkType, Int>, Double>()      // Radio and spacing -> travelled
+        // Radio, spacing and hex size -> (travelled, hex) at its last counted Reading.
+        val lastCounted = mutableMapOf<Triple<Pair<Int, LinkType>, Int, Size>, Pair<Double, String>>()
         for (tick in ticks) {
             val loc = tick.obj("location")
             if (loc == null || (loc.long("ageMs") ?: 0) > MapPoints.MAX_GPS_AGE_MS) continue
@@ -114,12 +116,14 @@ object HexSummary {
                 val changed = seen == null || seen.first != fix - 1 || seen.second != service
                 lastSeen[radio] = fix to service
                 for (spacing in spacings) {
-                    val counted = Triple(sp.slot, sp.point.link, spacing)
-                    val last = lastCounted[counted]
-                    if (spacing > 0 && !changed && last != null && travelled - last < spacing) continue
-                    lastCounted[counted] = travelled
                     for (size in Size.entries) {
                         val hex = hexes.str(size.key)?.takeIf { it.isNotEmpty() && it != "null" } ?: continue
+                        val counted = Triple(radio, spacing, size)
+                        val last = lastCounted[counted]
+                        val due = spacing == 0 || changed || last == null || travelled - last.first >= spacing ||
+                            (hex != last.second && travelled > last.first)   // first Reading in a hex just driven into
+                        if (!due) continue
+                        lastCounted[counted] = travelled to hex
                         val t = out.getOrPut(Key(size, hex, sp.carrier, sp.point.link, month, spacing)) { Tally() }
                         t.readings++
                         if (p.bool("roaming") == true) t.roaming++

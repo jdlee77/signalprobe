@@ -975,7 +975,7 @@
   // far since the last counted one, so a stop at a light can't pile up readings. Kept for next time.
   const SPACINGS = [[0, 'Off (every second)'], [5, '5 m'], [10, '10 m (standard)'], [25, '25 m'], [50, '50 m']];
   const spacingRule = () => prefs.hexSpacing
-    ? `a reading counts only after the vehicle has moved ${prefs.hexSpacing} m since the last counted one (GPS wander while stopped does not count), so a long stop counts once; a change of service (to or from no service, satellite, or another carrier's network) always counts`
+    ? `a reading counts only after the vehicle has moved ${prefs.hexSpacing} m since the last counted one (GPS wander while stopped does not count), so a long stop counts once; a change of service (to or from no service, satellite, or another carrier's network) always counts, and so does the first reading after driving into a new hex`
     : 'off: every recorded second counts, moving or stopped';
   const lowOff = () => prefs.hexMinReadings <= 1 && prefs.hexMinDrives <= 1;
   const changeView = () => hexState.view === 'change';

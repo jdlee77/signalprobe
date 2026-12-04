@@ -1,6 +1,6 @@
 {
   "name": "drive-test-viewer",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Drive Test Viewer: one HTML file for looking at Signal Probe drives",
   "scripts": { "build": "node build.mjs", "test": "node test/smoke.mjs" }

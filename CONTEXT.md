@@ -120,7 +120,7 @@ Aggregated signal for one Hex, per Source, Radio/carrier, Link Type, and calenda
 A Hex Summary built from fewer than 5 Readings (counted after Reading Spacing) or fewer than 2 Drives.
 
 **Reading Spacing**
-The shortest distance between Readings counted on a Hex map. A Reading closer than this to its Radio's last counted one is left out, so a stop at a light or in traffic counts once, not once a second. Distance adds up only while the GPS says the vehicle is moving, so a parked phone's GPS wander doesn't count. A Reading where the service changed (to or from No Service, satellite, or another carrier's network) always counts. The Drive's file keeps every Reading. Default 10 m; can be turned off.
+The shortest distance between Readings counted on a Hex map. A Reading closer than this to its Radio's last counted one is left out, so a stop at a light or in traffic counts once, not once a second. Distance adds up only while the GPS says the vehicle is moving, so a parked phone's GPS wander doesn't count. A Reading where the service changed (to or from No Service, satellite, or another carrier's network) always counts, and so does the first Reading after driving into a new Hex, so every Hex driven through shows. The Drive's file keeps every Reading. Default 10 m; can be turned off.
 _Not:_ "sample rate", "resampling", "decimation".
 
 **Season**
