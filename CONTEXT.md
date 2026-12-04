@@ -32,7 +32,7 @@ Readings from different Sources are never averaged together.
 **Radio**
 One independently measurable connection on a device, chosen by the driver at the start of each Drive:
 - **Cellular** — one per SIM/eSIM subscription, identified by carrier and slot.
-- **Satellite** — a direct-to-cell satellite link (e.g. T-Mobile/Starlink). Where the device exposes no signal numbers, only whether satellite mode is on.
+- **Satellite** — a direct-to-cell satellite link (e.g. T-Mobile/Starlink). Where the device exposes no signal numbers, only whether satellite mode is on. It may share a SIM with a Cellular Radio (T-Satellite rides on the T-Mobile SIM); it is still a separate Radio.
 Positioning (GPS/GNSS) is _not_ a Radio; its quality is recorded on every Reading as Position Quality.
 Wi-Fi and Bluetooth are out of scope.
 
@@ -48,6 +48,10 @@ How trustworthy a Reading's location is: reported accuracy and number of positio
 **Data Check**
 A small periodic test (every ~30 s) of whether data actually gets through, recording success and response time. Stored on the Reading taken at that moment.
 
+**Map Layer**
+The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
+_Not:_ "overlay" (that is what a map app calls an imported file).
+
 ## Signal status
 
 **Service Status** — one of:
@@ -59,7 +63,8 @@ A small periodic test (every ~30 s) of whether data actually gets through, recor
 Readings taken with the radio switched off (e.g. airplane mode) are discarded, not recorded as No Service.
 
 **Satellite Fallback**
-A place where a Cellular Radio has No Service but a Satellite Radio is available. The Cellular Reading still says No Service; the Satellite Reading records availability separately.
+A place where a Cellular Radio has No Service but a Satellite Radio is available. The Cellular Reading still says No Service, even when the same SIM is connected through satellite; the Satellite Reading records the satellite link separately.
+Satellite Readings appear on a map only where the device was actually connected to satellite. "Satellite available, not connected" is recorded but not shown.
 
 **Signal Metric**
 The number that sets a Reading's color: LTE RSRP, or 5G SS-RSRP when on 5G. Readings on 3G/2G get a fixed "legacy" color. Each Reading records which metric was used.
