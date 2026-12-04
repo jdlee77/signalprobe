@@ -153,7 +153,7 @@ fun qualityOf(ticksJsonl: String, deviceJson: String?, metaJson: String?): Strin
     return qualityText(QualityCheck.check(ticks, metaJson?.let { MapPoints.parse(it) }, MapPoints.homePlmns(deviceJson)))
 }
 
-private fun qualityText(r: QualityCheck.Result): String = JsonObject(mapOf(
+internal fun qualityText(r: QualityCheck.Result): String = JsonObject(mapOf(
     "seconds" to JsonPrimitive(r.seconds),
     "placement" to js(r.placement?.label),
     "flags" to JsonArray(r.flags.map { f ->

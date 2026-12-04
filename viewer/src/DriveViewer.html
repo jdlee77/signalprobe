@@ -17,6 +17,10 @@
     <button class="open-folder primary">Open Drive Library folder</button>
     <button class="open-files">Open drive files</button>
   </div>
+  <div class="modes" role="tablist" aria-label="View">
+    <button class="mode active" data-mode="drive" role="tab" aria-selected="true">One drive</button>
+    <button class="mode" data-mode="hex" role="tab" aria-selected="false">Hex map</button>
+  </div>
   <div id="library-name" class="muted"></div>
   <div class="bar-end">
     <button id="toggle-details" class="icon" aria-pressed="true" title="Hide the details panel"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="4.5" width="4.5" height="11" fill="currentColor" class="fill"/><line x1="11.5" y1="4" x2="11.5" y2="16" stroke="currentColor" stroke-width="1.5"/></svg></button>
@@ -81,6 +85,7 @@
     <nav class="tabs"><button class="tab active" data-tab="drive">Drive</button><button class="tab" data-tab="second">This moment</button></nav>
     <div id="summary" class="panel"><p class="muted">Open a drive to see its dead zones and exports.</p></div>
     <div id="second" class="panel" hidden></div>
+    <div id="hexpanel" class="panel" hidden></div>
     <div class="map-key">
       <strong>On the map</strong>: color is whose network carried the phone (magenta T-Mobile, light blue AT&amp;T/FirstNet, red Verizon, gold other, lighter when roaming, white emergency only, black no service). Bigger dots are stronger. SIM 2 is a diamond; a dark blue ring is satellite.
     </div>
@@ -94,11 +99,13 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script>/*INLINE:vendor/leaflet/leaflet.js*/</script>
+<script id="h3-js">/*INLINE:vendor/h3-js/h3-js.umd.js*/</script>
 <script id="rules-js">/*INLINE:rules*/</script>
 <script>const Rules = globalThis['signal-probe:rules'].gov.oregon.odem.signalprobe;</script>
 <script>/*INLINE:src/library.js*/</script>
 <script>/*INLINE:src/pointlayer.js*/</script>
-<script>/*INLINE:src/quality.js*/</script>
+<script>/*INLINE:src/analysis.js*/</script>
+<script>/*INLINE:src/hexlayer.js*/</script>
 <script>/*INLINE:src/viewer.js*/</script>
 </body>
 </html>

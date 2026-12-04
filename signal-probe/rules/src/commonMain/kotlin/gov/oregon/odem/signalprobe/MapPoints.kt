@@ -78,6 +78,9 @@ object MapPoints {
     /** One ticks.jsonl line, or null if it is not a JSON object (e.g. cut off when the phone died). */
     fun parse(line: String): JsonObject? = try { Json.parseToJsonElement(line).jsonObject } catch (_: Exception) { null }
 
+    /** Any JSON value from text, or null. */
+    fun parseAny(text: String): JsonElement? = try { Json.parseToJsonElement(text) } catch (_: Exception) { null }
+
     /**
      * One second's map points, judged by the same rules as the exports. Used for exports, the Live
      * Feed and the viewer. Empty without a recent GPS fix.

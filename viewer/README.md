@@ -25,6 +25,22 @@ For the drive you picked:
 - **More map room**: the buttons at the top left and top right close the drive list and the details panel. Drag the bar above the timeline to make it taller or shorter; double-click it to hide or show the timeline.
 - **Settings** (gear, top right): color theme (Match Windows, Light, Dark or High contrast) and which panels show. Coverage colors never change with the theme, so they always match the exports. Choices are kept in the browser for the next visit.
 
+### Hex map
+
+**Hex map** (top bar) shows every drive in the library at once, on hexagons, for one SIM carrier and link type at a time (`docs/adr/0003`):
+
+- **Road Hex** (H3 resolution 10, about 130 m) or **Town Hex** (resolution 11, about 50 m), the same hex IDs the phone records.
+- Each hex is colored by its **median** or its **worst 10%** reading. No service and emergency only count as the worst value, so a dead spot is black. Hatched hexes are **Low Confidence**: fewer than 5 readings or fewer than 2 drives.
+- Hexes are grouped by the SIM's own carrier, so roaming counts toward it, and FirstNet stays separate from AT&T.
+- **Months** (with season shortcuts) show a stretch of time, to see coverage get better or worse, for example after a new tower or an outage.
+- **Phone placement**: handheld drives (Dash mount, Seat/console, Not recorded) by default. External antenna and Pocket/bag can be added.
+- **Include stale readings**: stale numbers (repeated from earlier, often from somewhere else) are left out of the median and worst 10% unless this is on.
+- Click a hex for its numbers: median, worst 10%, readings, drives, months, and No service, stale and roaming shares.
+- Excluded drives are always left out.
+- **Hex Summaries, all drives** saves a ZIP of Road Hex and Town Hex files as GeoJSON and CSV, one row per hex, carrier, link type, month and placement, with a README. They hold no times, people or vehicles. **This map** saves just the hexes on screen as GeoJSON.
+
+Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
+
 **Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 
 ## How it is built
@@ -41,7 +57,7 @@ The page's own code (`src/`) only reads files, draws and handles clicks.
 node viewer/build.mjs
 ```
 
-This builds the rules with Gradle, then writes `viewer/dist/DriveViewer.html` with everything inlined: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, `vendor/leaflet/LICENSE`), the rules and the page code. It needs Node.js and the Signal Probe build tools (JDK 17+).
+This builds the rules with Gradle, then writes `viewer/dist/DriveViewer.html` with everything inlined: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, `vendor/leaflet/LICENSE`), [h3-js](https://github.com/uber/h3-js) 4.5.0 (Apache-2.0, `vendor/h3-js/LICENSE`), the rules and the page code. It needs Node.js and the Signal Probe build tools (JDK 17+).
 
 ```bash
 node viewer/test/smoke.mjs
@@ -54,6 +70,12 @@ node viewer/test/review.mjs
 ```
 
 This checks quality control with a made-up two-drive library: the flags, excluding a drive, the saved note, a second visit seeing it, and including it again. It serves the page over http, because the browser's private file storage it uses as the library needs that.
+
+```bash
+node viewer/test/hex.mjs
+```
+
+This checks the hex map with a made-up four-drive library on one road: colors, Low Confidence, a dead spot, stale readings, the month and placement filters, clicking a hex, both exports, and that an excluded drive never shows.
 
 ```bash
 node viewer/test/perf.mjs

@@ -31,7 +31,9 @@ const parts = {
   rules: safeJs(readFileSync(rulesJs, 'utf8')),
   'src/library.js': safeJs(read('src/library.js')),
   'src/pointlayer.js': safeJs(read('src/pointlayer.js')),
-  'src/quality.js': safeJs(read('src/quality.js')),
+  'src/analysis.js': safeJs(read('src/analysis.js')),
+  'src/hexlayer.js': safeJs(read('src/hexlayer.js')),
+  'vendor/h3-js/h3-js.umd.js': safeJs(read('vendor/h3-js/h3-js.umd.js').replace(/\n\/\/# sourceMappingURL=.*$/, '')),
   'src/viewer.js': safeJs(read('src/viewer.js')),
 };
 

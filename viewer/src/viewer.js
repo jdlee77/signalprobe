@@ -23,6 +23,7 @@
     open: null,        // the drive on screen (see openDrive)
     selected: -1,      // index of the selected second
     view: null,        // [startMs, endMs] shown on the timeline
+    mode: 'drive',     // 'drive' (one drive) or 'hex' (hex map of the library)
   };
 
   // ---------------------------------------------------------------- Drive Library
@@ -58,7 +59,7 @@
     Quality.checkAll(state.drives, qualityChanged);
     renderDriveList();
     if (!drives.length) toast('No drives found there. A drive is a Signal Probe raw data ZIP (Share raw data in the app).');
-    else if (!state.open && state.drives.length === 1) openDrive(state.drives[0]);
+    else if (!state.open && state.drives.length === 1 && state.mode === 'drive') openDrive(state.drives[0]);
   }
 
   function renderDriveList() {
@@ -85,7 +86,7 @@
       const item = el('button', {
         class: 'drive' + (state.open && state.open.entry === d ? ' current' : '') + (excluded ? ' is-excluded' : ''),
         title: d.path,
-        onclick: () => openDrive(d),
+        onclick: () => { if (state.mode === 'hex') setMode('drive'); openDrive(d); },
       },
       el('span', { class: 'drive-name', text: d.name }),
       el('span', { class: 'drive-meta', text: `${d.label ? d.started + ' · ' : ''}${d.estimated ? 'about ' : ''}${mins} min` }),
@@ -100,6 +101,7 @@
   let listQueued = false;
   function qualityChanged(d) {
     if (!listQueued) { listQueued = true; requestAnimationFrame(() => { listQueued = false; renderDriveList(); }); }
+    if (state.mode === 'hex') queueHexRefresh();
     if (state.open && state.open.entry === d) renderSummary();
   }
 
@@ -834,6 +836,290 @@
 
   // ---------------------------------------------------------------- Start
 
+  // ---------------------------------------------------------------- Hex map (V3)
+  // Hex Summaries of every drive in the library, except excluded ones: one SIM carrier and Link Type
+  // at a time (docs/adr/0003), at Road Hex or Town Hex size, colored by median or worst 10%.
+
+  const SEASONS = { Winter: [12, 1, 2], Spring: [3, 4, 5], Summer: [6, 7, 8], Fall: [9, 10, 11] };
+  const PLACEMENTS = ['Dash mount', 'Seat/console', 'Not recorded', 'External antenna', 'Pocket/bag'];
+  const HANDHELD = ['Dash mount', 'Seat/console', 'Not recorded'];
+  const hexState = {
+    carrier: null, link: 'Cell', size: 'road', stat: 'median',
+    months: null,                 // null = every month
+    placements: [...HANDHELD],    // phone placements counted (decided for V3: handheld by default)
+    includeStale: false,
+    selected: null, byId: new Map(), summaries: [], facets: null, controlsFor: null,
+  };
+  let hexLayer = null, hexSeq = 0, hexTimer = null, hexFitted = false;
+
+  const excludedIds = () => state.drives.filter((d) => d.review && d.review.excluded).map((d) => d.id);
+  const monthName = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString([], { month: 'short', year: 'numeric' });
+
+  function setMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
+    for (const b of document.querySelectorAll('.mode')) {
+      b.classList.toggle('active', b.dataset.mode === mode);
+      b.setAttribute('aria-selected', String(b.dataset.mode === mode));
+    }
+    document.body.classList.toggle('hex-mode', mode === 'hex');
+    if (mode === 'hex') {
+      $('#welcome').hidden = true;
+      $('#workspace').hidden = false;
+      clearDriveLayers();
+      $('#hexpanel').hidden = false;
+      refreshHex();
+    } else {
+      removeHexLayer();
+      $('#hexpanel').hidden = true;
+      if (state.open) { drawMap(); showTab('drive'); } else { clearDriveLayers(); $('#workspace').hidden = true; $('#welcome').hidden = false; }
+    }
+    relayout();
+  }
+
+  function clearDriveLayers() {
+    for (const l of mapLayers) map.removeLayer(l);
+    mapLayers = [];
+    if (track) map.removeLayer(track);
+    if (layerControl) layerControl.remove();
+    layerControl = L.control.layers(baseMaps, null, { collapsed: false, position: 'topright' }).addTo(map);
+  }
+
+  function removeHexLayer() {
+    if (hexLayer) { map.removeLayer(hexLayer); layerControl.removeLayer(hexLayer); hexLayer = null; }
+  }
+
+  // New drives arrive one by one while the library is read: redraw at most every 1.5 s.
+  function queueHexRefresh() {
+    if (hexTimer) return;
+    hexTimer = setTimeout(() => { hexTimer = null; if (state.mode === 'hex') refreshHex(); }, 1500);
+  }
+
+  const hexQuery = () => ({
+    size: hexState.size, carrier: hexState.carrier, link: hexState.link, months: hexState.months,
+    placements: hexState.placements, includeStale: hexState.includeStale,
+  });
+
+  async function refreshHex() {
+    const seq = ++hexSeq;
+    const excluded = excludedIds();
+    const facets = await Analysis.facets(excluded);
+    if (seq !== hexSeq) return;
+    hexState.facets = facets;
+    if (!facets.carriers.some((c) => c.name === hexState.carrier)) hexState.carrier = facets.carriers.length ? facets.carriers[0].name : null;
+    const carrier = facets.carriers.find((c) => c.name === hexState.carrier);
+    if (carrier && !carrier.links.includes(hexState.link)) hexState.link = carrier.links[0];
+    const summaries = hexState.carrier ? await Analysis.summaries(hexQuery(), excluded) : [];
+    if (seq !== hexSeq) return;
+    hexState.summaries = summaries;
+    hexState.byId = new Map(summaries.map((x) => [x.h, x]));
+    drawHexes();
+    renderHexPanel();
+  }
+
+  function drawHexes() {
+    removeHexLayer();
+    const median = hexState.stat === 'median';
+    const items = hexState.summaries.map((x) => ({
+      h: x.h, fill: median ? x.mc : x.wc, hatched: x.lc,
+      title: `${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
+    }));
+    if (!items.length) return;
+    hexLayer = new HexLayer(items, { res: hexState.size === 'road' ? 10 : 11, onClick: selectHex }).addTo(map);
+    layerControl.addOverlay(hexLayer, 'Hexes');
+    hexLayer.setSelected(hexState.selected);
+    if (!hexFitted) { map.fitBounds(hexLayer.getBounds().pad(0.05)); hexFitted = true; }
+  }
+
+  function selectHex(id) {
+    hexState.selected = id;
+    if (hexLayer) hexLayer.setSelected(id);
+    renderHexDetail();
+  }
+
+  function renderHexPanel() {
+    const box = $('#hexpanel');
+    const f = hexState.facets;
+    const sig = JSON.stringify([f.carriers, f.months]);
+    if (hexState.controlsFor !== sig || !box.firstChild) {
+      hexState.controlsFor = sig;
+      box.replaceChildren(
+        el('h2', { text: 'Hex map' }),
+        el('p', { id: 'hex-status', class: 'muted' }),
+        el('div', { id: 'hex-controls' }),
+        el('div', { id: 'hex-legend' }),
+        el('div', { id: 'hex-detail' }),
+        el('div', { id: 'hex-exports' }));
+      renderHexControls();
+      renderHexExports();
+    }
+    syncHexControls();
+    renderHexStatus();
+    renderHexLegend();
+    renderHexDetail();
+  }
+
+  function renderHexStatus() {
+    const total = state.drives.length;
+    const ready = state.drives.filter((d) => Analysis.hexReady(d)).length;
+    const excluded = excludedIds().length;
+    const parts = [];
+    if (!total) parts.push('Open the Drive Library to build hex maps from its drives.');
+    else {
+      parts.push(`Built from ${hexState.facets.drives} drive${hexState.facets.drives === 1 ? '' : 's'}`);
+      if (excluded) parts.push(`${excluded} excluded drive${excluded === 1 ? '' : 's'} left out`);
+      if (ready < total) parts.push(`still reading ${total - ready} of ${total}…`);
+      parts.push(`${hexState.summaries.length} hexes shown`);
+    }
+    $('#hex-status').textContent = parts.join(' · ');
+  }
+
+  function radios(name, options, current, onPick) {
+    return el('div', { class: 'choice', role: 'radiogroup' }, ...options.map(([value, label]) =>
+      el('label', {}, el('input', { type: 'radio', name, value, ...(value === current ? { checked: 'checked' } : {}),
+        onchange: () => onPick(value) }), ' ' + label)));
+  }
+
+  function renderHexControls() {
+    const f = hexState.facets;
+    const box = $('#hex-controls');
+    box.replaceChildren();
+    if (!f.carriers.length) { box.append(el('p', { class: 'muted', text: 'No hex data yet. Drives need GPS and hex IDs (every Signal Probe drive has them).' })); return; }
+    const change = (fields) => { Object.assign(hexState, fields); refreshHex(); };
+    const carrier = el('select', { id: 'hex-carrier', onchange: (e) => change({ carrier: e.target.value }) },
+      ...f.carriers.map((c) => el('option', { value: c.name, text: c.name })));
+    box.append(
+      el('label', { class: 'field-label', for: 'hex-carrier', text: 'SIM carrier' }), carrier,
+      el('div', { class: 'field-label', text: 'Link type' }), el('div', { id: 'hex-link' }),
+      el('div', { class: 'field-label', text: 'Hex size' }),
+      radios('hex-size', [['road', 'Road Hex (about 130 m)'], ['town', 'Town Hex (about 50 m)']], hexState.size, (v) => { hexState.selected = null; change({ size: v }); }),
+      el('div', { class: 'field-label', text: 'Color by' }),
+      radios('hex-stat', [['median', 'Median'], ['worst', 'Worst 10%']], hexState.stat, (v) => { hexState.stat = v; drawHexes(); renderHexLegend(); }),
+      el('div', { class: 'field-label', text: 'Months' }),
+      el('div', { class: 'seasons' },
+        el('button', { class: 'chip-button', text: 'All', onclick: () => change({ months: null }) }),
+        ...Object.entries(SEASONS).map(([name, ms]) => el('button', {
+          class: 'chip-button', text: name,
+          onclick: () => change({ months: f.months.filter((m) => ms.includes(Number(m.slice(5, 7)))) }),
+        }))),
+      el('div', { id: 'hex-months', class: 'checks' },
+        ...f.months.map((m) => el('label', {}, el('input', { type: 'checkbox', value: m, onchange: () => {
+          const on = [...document.querySelectorAll('#hex-months input:checked')].map((i) => i.value);
+          change({ months: on.length === f.months.length ? null : on });
+        } }), ' ' + monthName(m)))),
+      el('div', { class: 'field-label', text: 'Phone placement' }),
+      el('div', { id: 'hex-placements', class: 'checks' },
+        ...PLACEMENTS.map((p) => el('label', {}, el('input', { type: 'checkbox', value: p, onchange: () => {
+          change({ placements: [...document.querySelectorAll('#hex-placements input:checked')].map((i) => i.value) });
+        } }), ' ' + p))),
+      el('p', { class: 'muted small', text: 'External antenna reads stronger and Pocket/bag weaker than a handheld phone, so they are off unless chosen.' }),
+      el('label', { class: 'switch' }, el('input', { type: 'checkbox', id: 'hex-stale', onchange: (e) => change({ includeStale: e.target.checked }) }),
+        ' Include stale readings'),
+      el('p', { class: 'muted small', text: 'Stale readings are signal numbers the phone repeated from earlier, often from another place. Off, they count as in service but not toward the median and worst 10%.' }));
+  }
+
+  // Puts the controls in step with hexState (after a refresh picked a carrier or link, or a season).
+  function syncHexControls() {
+    const f = hexState.facets;
+    if (!f || !f.carriers.length) return;
+    $('#hex-carrier').value = hexState.carrier;
+    const carrier = f.carriers.find((c) => c.name === hexState.carrier);
+    $('#hex-link').replaceChildren(radios('hex-link', (carrier ? carrier.links : ['Cell']).map((l) => [l, l === 'Cell' ? 'Cell towers' : 'Satellite']),
+      hexState.link, (v) => { hexState.link = v; hexState.selected = null; refreshHex(); }));
+    for (const i of document.querySelectorAll('#hex-months input')) i.checked = !hexState.months || hexState.months.includes(i.value);
+    for (const i of document.querySelectorAll('#hex-placements input')) i.checked = hexState.placements.includes(i.value);
+    $('#hex-stale').checked = hexState.includeStale;
+  }
+
+  function renderHexLegend() {
+    const box = $('#hex-legend');
+    if (!box) return;
+    const sw = (color, label, cls = '') => el('div', { class: 'legend-row' }, el('i', { class: 'swatch ' + cls, style: `background:${color}` }), label);
+    const rows = hexState.link === 'Satellite'
+      ? [sw('#1A3A8F', 'Connected through satellite (level on click)'), sw('#9E9E9E', 'No satellite level reported')]
+      : [sw('#00A651', 'Strong (> -90 dBm)'), sw('#FFD600', 'Fair (-90 to -105 dBm)'), sw('#FF8C00', 'Weak (-105 to -115 dBm)'),
+        sw('#E00000', 'Degraded (< -115 dBm)'), sw('#000000', 'No service (or emergency only)'), sw('#9E9E9E', 'No signal numbers')];
+    box.replaceChildren(el('h3', { text: hexState.stat === 'median' ? 'Median signal' : 'Worst 10% of the time' }), ...rows,
+      sw('#c9ced6', 'Low Confidence: fewer than 5 readings or 2 drives', 'hatched'));
+  }
+
+  function renderHexDetail() {
+    const box = $('#hex-detail');
+    if (!box) return;
+    box.replaceChildren();
+    if (!hexState.selected) { box.append(el('p', { class: 'muted', text: 'Click a hex to see its numbers.' })); return; }
+    const x = hexState.byId.get(hexState.selected);
+    box.append(el('h3', { text: 'Selected hex' }));
+    if (!x) { box.append(el('p', { class: 'muted', text: 'No readings in this hex with these choices.' })); return; }
+    box.append(kv([
+      ['Median', x.mt],
+      ['Worst 10%', x.wt],
+      ['Readings', `${x.n} seconds from ${x.d} drive${x.d === 1 ? '' : 's'}`],
+      ['Months', x.mo.map(monthName).join(', ')],
+      ['No service', `${x.ns}% of the time`],
+      ['Stale', `${x.st}% (${hexState.includeStale ? 'included' : 'left out of median and worst 10%'})`],
+      ['Roaming', `${x.r}%`],
+      ['Hex ID', x.h],
+    ]));
+    if (x.lc) box.append(el('p', { class: 'muted small', text: 'Low Confidence: fewer than 5 readings or fewer than 2 drives. Drive it again to firm it up.' }));
+  }
+
+  function renderHexExports() {
+    $('#hex-exports').replaceChildren(
+      el('h3', { text: 'Export' }),
+      el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside ODEM.' }),
+      el('div', { class: 'exports' },
+        el('button', { text: 'Hex Summaries, all drives (GeoJSON + CSV)', onclick: exportHexSummaries }),
+        el('button', { text: 'This map (GeoJSON)', onclick: exportHexMap })));
+  }
+
+  const HEX_README = `Drive Test Hex Summaries (Oregon ODEM), from the Drive Test Viewer.
+
+One row per hex, SIM carrier, link type, month and phone placement. Road Hex files use H3
+resolution 10 (about 130 m across), Town Hex files resolution 11 (about 50 m). Excluded drives
+are left out. Each file comes as GeoJSON (hexagon shapes, for ArcGIS or CalTopo) and CSV.
+
+readings        seconds recorded in the hex          drives       drives that passed through it
+lowConfidence   fewer than 5 readings or 2 drives
+medianValue     median signal (dBm, or satellite level 0-4); empty when it is No service
+worst10Value    the value 10% of readings were at or below
+median, worst10 the same in words, e.g. "Fair, -98 dBm" or "No service"
+colorBand       the median's map color
+noServicePct    share of readings with no service or emergency only
+stalePct        share of readings without fresh signal numbers (left out of median and worst 10%)
+roamingPct      share of readings on another carrier's network
+medianWithStale, worst10WithStale  the same with stale numbers included
+`;
+
+  async function exportHexSummaries() {
+    setBusy('Making Hex Summaries…');
+    try {
+      const bytes = await Analysis.exportZip(excludedIds(), HEX_README);
+      const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
+      const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      saveBlob(blob, `DriveTest-HexSummaries-${day}.zip`);
+    } catch (err) { toast('Could not make the Hex Summaries: ' + (err.message || err)); }
+    finally { setBusy(null); }
+  }
+
+  async function exportHexMap() {
+    if (!hexState.carrier) return;
+    setBusy('Making the map file…');
+    try {
+      const text = await Analysis.mapGeoJson(hexQuery(), excludedIds());
+      const name = ['HexMap', hexState.carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex', hexState.stat === 'median' ? 'median' : 'worst10']
+        .map((p) => p.replace(/[^A-Za-z0-9]+/g, '-')).join('-');
+      saveBlob(new Blob([text], { type: 'application/geo+json' }), name + '.geojson');
+    } catch (err) { toast('Could not make the map file: ' + (err.message || err)); }
+    finally { setBusy(null); }
+  }
+
+  function saveBlob(blob, name) {
+    const a = el('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
   // ---------------------------------------------------------------- Layout and settings
   // The side panels can be closed and the timeline resized or hidden, to give the map more room.
   // Choices (and the color theme) are kept in this browser's storage for the next visit.
@@ -963,6 +1249,7 @@
     initMap();
     initTimeline();
     initLayout();
+    for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => setMode(b.dataset.mode));
     for (const b of document.querySelectorAll('.open-folder')) b.addEventListener('click', pickFolder);
     for (const b of document.querySelectorAll('.open-files')) b.addEventListener('click', () => $('#file-input').click());
     $('#folder-input').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f, (f[0].webkitRelativePath || '').split('/')[0]); });
@@ -980,6 +1267,6 @@
   }
 
   // For tests and the browser console.
-  window.DriveViewer = { state, openDrive, select, addFiles, openFolder };
+  window.DriveViewer = { state, openDrive, select, addFiles, openFolder, setMode, hex: hexState, get map() { return map; } };
   init();
 })();
