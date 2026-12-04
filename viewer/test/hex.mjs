@@ -160,6 +160,18 @@ await page.click('text=Standard (5 readings, 2 drives)'); await settle();
 await page.check('input[name=hex-low-style][value=outline]'); await settle();
 check((await hexOf(285)).lc && (await shown()) > 0, 'Standard puts the default back');
 
+// Zoomed out, hexes stay big enough to see their color (they used to shrink to a dark line).
+const colorAt = (lat, lon, zoom) => page.evaluate(async ({ lat, lon, zoom }) => {
+  const m = window.DriveViewer.map; m.setView([lat, lon], zoom, { animate: false });
+  await new Promise((r) => setTimeout(r, 300));
+  const c = document.querySelector('.leaflet-overlay-pane canvas'), r = c.getBoundingClientRect();
+  const p = m.latLngToContainerPoint([lat, lon]), box = m.getContainer().getBoundingClientRect();
+  const x = Math.round((box.left + p.x - r.left) * c.width / r.width), y = Math.round((box.top + p.y - r.top) * c.height / r.height);
+  return [...c.getContext('2d').getImageData(x, y, 1, 1).data];
+}, { lat, lon, zoom });
+const far = await colorAt(LAT, lonAt(40), 9);
+check(far[3] > 200 && far[0] > 200 && far[1] > 100 && far[2] < 80, 'zoomed out (zoom 9), a Weak hex still shows orange: rgba ' + far.join(','));
+
 // Clicking a hex on the map shows its numbers.
 const pt = await page.evaluate(({ lat, lon }) => { const m = window.DriveViewer.map; m.setView([lat, lon], 16, { animate: false }); const p = m.latLngToContainerPoint([lat, lon]); const r = m.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, { lat: LAT, lon: lonAt(220) });
 await page.waitForTimeout(300);

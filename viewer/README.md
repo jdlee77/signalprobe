@@ -35,6 +35,7 @@ For the drive you picked:
 - **Months** (with season shortcuts) show a stretch of time, to see coverage get better or worse, for example after a new tower or an outage.
 - **Phone placement**: handheld drives (Dash mount, Seat/console, Not recorded) by default. External antenna and Pocket/bag can be added.
 - **Include stale readings**: stale numbers (repeated from earlier, often from somewhere else) are left out of the median and worst 10% unless this is on.
+- Zoomed out, every hex is drawn at least 10 pixels across from its center, with no outlines, and the worst hexes on top, so a long route stays readable and a dead spot is never hidden.
 - Click a hex for its numbers: median, worst 10%, readings, drives, months, and No service, stale and roaming shares.
 - **Low Confidence** settings: the thresholds (readings and drives) and how those hexes look (full color with a dashed outline, hatched, faded or hidden). "One drive is enough (after a disaster)" sets 3 readings and 1 drive, so a single drive colors every hex it crossed; "Standard" puts back 5 and 2; "Off" marks nothing. The choices are kept in the browser and used in the exports' `lowConfidence` column.
 - Excluded drives are always left out.

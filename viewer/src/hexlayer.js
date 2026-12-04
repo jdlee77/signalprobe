@@ -1,13 +1,21 @@
 // Paints Hex Summaries on one canvas: each hex filled with its Color Band, Low Confidence hexes
-// hatched. Clicking or hovering finds the hex under the mouse with H3 itself, so thousands of hexes
+// marked. Clicking or hovering finds the hex under the mouse with H3 itself, so thousands of hexes
 // stay quick.
+//
+// Zoomed out, a Road Hex is under a pixel across. So every hex is drawn at least MIN_RADIUS pixels
+// across from its center, outlines are left off until hexes are big enough to see them, and the
+// worst hexes are drawn last so a dead spot is never hidden under its neighbors.
 'use strict';
+
+const HEX_MIN_RADIUS = 5;      // px, center to corner
+const HEX_OUTLINE_RADIUS = 9;  // px: smaller hexes get no outline
 
 const HexLayer = L.Renderer.extend({
   options: { padding: 0.5 },
 
   /**
-   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, dashed: bool (dashed outline), title: text, alpha: optional fill opacity }]
+   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, dashed: bool (dashed outline), title: text,
+   *   alpha: optional fill opacity, z: drawing order, higher on top (worse coverage) }]
    * @param opts.res H3 resolution of the hexes (10 Road Hex, 11 Town Hex)
    * @param opts.onClick (hex) => void
    */
@@ -15,7 +23,7 @@ const HexLayer = L.Renderer.extend({
     L.Renderer.prototype.initialize.call(this, {});
     this._opts = opts;
     this._byId = new Map();
-    this._hexes = hexes.map((x) => {
+    this._hexes = [...hexes].sort((a, b) => (a.z || 0) - (b.z || 0)).map((x) => {
       const ring = h3.cellToBoundary(x.h);   // [[lat, lng]…]
       const item = { ...x, ring };
       this._byId.set(x.h, item);
@@ -32,7 +40,16 @@ const HexLayer = L.Renderer.extend({
 
   /** The hex at a map position, or null. */
   hexAt(latlng) {
-    return this._byId.get(h3.latLngToCell(latlng.lat, latlng.lng, this._opts.res)) || null;
+    const exact = this._byId.get(h3.latLngToCell(latlng.lat, latlng.lng, this._opts.res));
+    if (exact || !this._map) return exact || null;
+    // Zoomed out, hexes are drawn larger than they are: take the top one drawn under the mouse.
+    const map = this._map, k = Math.pow(2, map.getZoom()), p = map.project(latlng, 0).multiplyBy(k);
+    for (let i = this._hexes.length - 1; i >= 0; i--) {
+      const x = this._hexes[i];
+      if (x.r0 * k >= HEX_MIN_RADIUS) continue;
+      if (Math.hypot(x.c0.x * k - p.x, x.c0.y * k - p.y) <= HEX_MIN_RADIUS) return x;
+    }
+    return null;
   },
 
   getEvents() {
@@ -47,6 +64,8 @@ const HexLayer = L.Renderer.extend({
     for (const x of this._hexes) {
       if (x.at0) continue;
       x.at0 = x.ring.map(([lat, lng]) => map.project([lat, lng], 0));
+      x.c0 = L.point(x.at0.reduce((s, p) => s + p.x, 0) / x.at0.length, x.at0.reduce((s, p) => s + p.y, 0) / x.at0.length);
+      x.r0 = Math.max(...x.at0.map((p) => p.distanceTo(x.c0)));
       x.box = [Math.min(...x.at0.map((p) => p.x)), Math.min(...x.at0.map((p) => p.y)), Math.max(...x.at0.map((p) => p.x)), Math.max(...x.at0.map((p) => p.y))];
     }
     L.Renderer.prototype.onAdd.call(this);
@@ -102,22 +121,32 @@ const HexLayer = L.Renderer.extend({
     ctx.setTransform(m, 0, 0, m, -b.min.x * m, -b.min.y * m);
     ctx.clearRect(b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y);
     const k = Math.pow(2, map.getZoom()), o = map.getPixelOrigin();
-    const outline = map.getZoom() >= 13;
+    // Every hex is the same size on screen at a given zoom, so one scale fits all.
+    const r = this._hexes.length ? this._hexes[0].r0 * k : 0;
+    const grow = r > 0 && r < HEX_MIN_RADIUS ? HEX_MIN_RADIUS / r : 1;
+    const outline = r >= HEX_OUTLINE_RADIUS;
+    const pad = HEX_MIN_RADIUS;
     const path = (x) => {
+      const cx = x.c0.x * k - o.x, cy = x.c0.y * k - o.y;
       ctx.beginPath();
-      x.at0.forEach((p, i) => { const px = p.x * k - o.x, py = p.y * k - o.y; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+      x.at0.forEach((p, i) => {
+        const px = cx + (p.x * k - o.x - cx) * grow, py = cy + (p.y * k - o.y - cy) * grow;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
       ctx.closePath();
     };
     for (const x of this._hexes) {
-      if (x.box[2] * k - o.x < b.min.x || x.box[0] * k - o.x > b.max.x || x.box[3] * k - o.y < b.min.y || x.box[1] * k - o.y > b.max.y) continue;
+      if (x.box[2] * k - o.x < b.min.x - pad || x.box[0] * k - o.x > b.max.x + pad || x.box[3] * k - o.y < b.min.y - pad || x.box[1] * k - o.y > b.max.y + pad) continue;
       path(x);
-      ctx.globalAlpha = x.alpha == null ? 0.72 : x.alpha;
+      const alpha = x.alpha == null ? 0.72 : x.alpha;
+      // Grown hexes overlap: see-through fills would muddy each other, so they are near solid.
+      ctx.globalAlpha = grow > 1 && alpha >= 0.5 ? 0.95 : alpha;
       ctx.fillStyle = x.fill;
       ctx.fill();
       ctx.globalAlpha = 1;
       if (x.hatched) { ctx.fillStyle = this._hatch(); ctx.fill(); }
       if (outline) { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.7; ctx.stroke(); }
-      if (x.dashed) {
+      if (x.dashed && outline) {
         ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1.4; ctx.stroke();
         ctx.setLineDash([]);
       }

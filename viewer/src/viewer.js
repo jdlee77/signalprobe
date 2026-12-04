@@ -919,6 +919,10 @@
   const lowOff = () => prefs.hexMinReadings <= 1 && prefs.hexMinDrives <= 1;
   const changeView = () => hexState.view === 'change';
 
+  // Drawing order, worst on top, so a dead spot shows even when zoomed-out hexes overlap.
+  const severity = (v) => (v === 'NS' ? 1e6 : v == null ? -1e6 : -v);
+  const CHANGE_ORDER = { after: 0, before: 0, numbers: 1, same: 2, better: 3, gained: 4, none: 5, worse: 6, lost: 7 };
+
   // Before and After default to "the latest month against every earlier one", and are reset when
   // the library's months change under them.
   function checkPeriods(months) {
@@ -952,11 +956,11 @@
     const median = hexState.stat === 'median';
     const both = (x) => !!(x.b && x.a);
     const items = changeView() ? hexState.summaries.filter((x) => (hexState.showOneSided || both(x)) && (!both(x) || lowLook(x.lc))).map((x) => ({
-      h: x.h, fill: x.c, ...(both(x) ? lowLook(x.lc, 0.8) : { alpha: 0.3 }),
+      h: x.h, fill: x.c, ...(both(x) ? lowLook(x.lc, 0.8) : { alpha: 0.3 }), z: CHANGE_ORDER[x.k] || 0,
       title: x.t + (x.dl != null && x.k !== 'same' ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${hexState.link === 'Satellite' ? ' level' : ' dB'})` : '')
         + (x.b && x.a ? ` · before ${x.b.t}, after ${x.a.t}` : ''),
     })) : hexState.summaries.filter((x) => lowLook(x.lc)).map((x) => ({
-      h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc),
+      h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc), z: severity(median ? x.m : x.w),
       title: `${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
     }));
     if (!items.length) return;
