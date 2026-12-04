@@ -851,7 +851,10 @@
     selected: null, byId: new Map(), summaries: [], facets: null, controlsFor: null,
     // Change map (V4): 'coverage' shows one period, 'change' compares Before with After.
     view: 'coverage', before: null, after: null, showOneSided: true,
+    // Carrier slider: [carrier] on the left, [right] on the right, the line at [split] of the width.
+    right: null, split: 0.5, rightSummaries: [], rightById: new Map(),
   };
+  let hexLayer2 = null, swipe = null;
   let hexLayer = null, hexSeq = 0, hexTimer = null, hexFitted = false;
 
   const excludedIds = () => state.drives.filter((d) => d.review && d.review.excluded).map((d) => d.id);
@@ -889,6 +892,57 @@
 
   function removeHexLayer() {
     if (hexLayer) { map.removeLayer(hexLayer); layerControl.removeLayer(hexLayer); hexLayer = null; }
+    if (hexLayer2) { map.removeLayer(hexLayer2); layerControl.removeLayer(hexLayer2); hexLayer2 = null; }
+    showSwipe(false);
+  }
+
+  // ---- The carrier slider: one carrier left of a line, another right of it; drag the line ----
+
+  function showSwipe(on) {
+    if (on && !swipe) {
+      swipe = el('div', { class: 'swipe' },
+        el('div', { class: 'swipe-line' }),
+        el('div', { class: 'swipe-handle', role: 'slider', tabindex: '0', 'aria-label': 'Carrier comparison slider', title: 'Drag to compare the two carriers' }, '◀ ▶'),
+        el('div', { class: 'swipe-label left' }), el('div', { class: 'swipe-label right' }));
+      map.getContainer().append(swipe);
+      L.DomEvent.disableClickPropagation(swipe);
+      L.DomEvent.disableScrollPropagation(swipe);
+      for (const grip of [swipe.querySelector('.swipe-line'), swipe.querySelector('.swipe-handle')]) {
+        let dragging = false;
+        grip.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId); dragging = true; map.dragging.disable(); });
+        grip.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const r = map.getContainer().getBoundingClientRect();
+          moveSwipe((e.clientX - r.left) / r.width);
+        });
+        const stop = () => { if (dragging) { dragging = false; map.dragging.enable(); } };
+        grip.addEventListener('pointerup', stop);
+        grip.addEventListener('pointercancel', stop);
+      }
+      swipe.querySelector('.swipe-handle').addEventListener('keydown', (e) => {
+        const step = e.shiftKey ? 0.1 : 0.02;
+        if (e.key === 'ArrowLeft') { moveSwipe(hexState.split - step); e.preventDefault(); }
+        if (e.key === 'ArrowRight') { moveSwipe(hexState.split + step); e.preventDefault(); }
+      });
+      map.on('resize', placeSwipe);
+    }
+    if (swipe) swipe.hidden = !on;
+    if (on) placeSwipe();
+  }
+
+  function moveSwipe(fraction) {
+    hexState.split = Math.min(0.98, Math.max(0.02, fraction));
+    placeSwipe();
+  }
+
+  function placeSwipe() {
+    if (!swipe || swipe.hidden) return;
+    const x = Math.round(hexState.split * map.getContainer().clientWidth);
+    swipe.style.left = x + 'px';
+    swipe.querySelector('.swipe-handle').setAttribute('aria-valuenow', String(Math.round(hexState.split * 100)));
+    swipe.querySelector('.swipe-label.left').textContent = '◀ ' + (hexState.carrier || '');
+    swipe.querySelector('.swipe-label.right').textContent = (hexState.right || 'No other carrier') + ' ▶';
+    for (const l of [hexLayer, hexLayer2]) if (l) l.setSplit(x);
   }
 
   // New drives arrive one by one while the library is read: redraw at most every 1.5 s.
@@ -918,6 +972,7 @@
   const lowRule = () => `fewer than ${prefs.hexMinReadings} reading${prefs.hexMinReadings === 1 ? '' : 's'} or ${prefs.hexMinDrives} drive${prefs.hexMinDrives === 1 ? '' : 's'}`;
   const lowOff = () => prefs.hexMinReadings <= 1 && prefs.hexMinDrives <= 1;
   const changeView = () => hexState.view === 'change';
+  const compareView = () => hexState.view === 'compare';
 
   // Drawing order, worst on top, so a dead spot shows even when zoomed-out hexes overlap.
   const severity = (v) => (v === 'NS' ? 1e6 : v == null ? -1e6 : -v);
@@ -943,10 +998,19 @@
     const carrier = facets.carriers.find((c) => c.name === hexState.carrier);
     if (carrier && !carrier.links.includes(hexState.link)) hexState.link = carrier.links[0];
     if (changeView()) checkPeriods(facets.months);
-    const summaries = !hexState.carrier ? [] : changeView() ? await Analysis.changes(hexQuery(), excluded) : await Analysis.summaries(hexQuery(), excluded);
+    if (compareView()) {
+      const others = facets.carriers.filter((c) => c.name !== hexState.carrier);
+      if (!others.some((c) => c.name === hexState.right)) hexState.right = others.length ? others[0].name : null;
+    }
+    const [summaries, right] = await Promise.all([
+      !hexState.carrier ? [] : changeView() ? Analysis.changes(hexQuery(), excluded) : Analysis.summaries(hexQuery(), excluded),
+      compareView() && hexState.right ? Analysis.summaries({ ...hexQuery(), carrier: hexState.right }, excluded) : [],
+    ]);
     if (seq !== hexSeq) return;
     hexState.summaries = summaries;
     hexState.byId = new Map(summaries.map((x) => [x.h, x]));
+    hexState.rightSummaries = right;
+    hexState.rightById = new Map(right.map((x) => [x.h, x]));
     drawHexes();
     renderHexPanel();
   }
@@ -959,20 +1023,38 @@
       h: x.h, fill: x.c, ...(both(x) ? lowLook(x.lc, 0.8) : { alpha: 0.3 }), z: CHANGE_ORDER[x.k] || 0,
       title: x.t + (x.dl != null && x.k !== 'same' ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${hexState.link === 'Satellite' ? ' level' : ' dB'})` : '')
         + (x.b && x.a ? ` · before ${x.b.t}, after ${x.a.t}` : ''),
-    })) : hexState.summaries.filter((x) => lowLook(x.lc)).map((x) => ({
-      h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc), z: severity(median ? x.m : x.w),
-      title: `${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
-    }));
+    })) : coverageItems(hexState.summaries, compareView() ? hexState.carrier : null);
+    const res = hexState.size === 'road' ? 10 : 11;
+    if (compareView()) {
+      // Both sides get a layer, even an empty one, so the slider always splits the map.
+      hexLayer = new HexLayer(items, { res, onClick: selectHex, side: 'left' }).addTo(map);
+      hexLayer2 = new HexLayer(coverageItems(hexState.rightSummaries, hexState.right), { res, onClick: selectHex, side: 'right' }).addTo(map);
+      layerControl.addOverlay(hexLayer, `Hexes: ${hexState.carrier} (left)`);
+      layerControl.addOverlay(hexLayer2, `Hexes: ${hexState.right || 'none'} (right)`);
+      for (const l of [hexLayer, hexLayer2]) l.setSelected(hexState.selected);
+      showSwipe(true);
+      const bounds = hexLayer.getBounds().extend(hexLayer2.getBounds());
+      if (!hexFitted && bounds.isValid()) { map.fitBounds(bounds.pad(0.05)); hexFitted = true; }
+      return;
+    }
     if (!items.length) return;
-    hexLayer = new HexLayer(items, { res: hexState.size === 'road' ? 10 : 11, onClick: selectHex }).addTo(map);
+    hexLayer = new HexLayer(items, { res, onClick: selectHex }).addTo(map);
     layerControl.addOverlay(hexLayer, 'Hexes');
     hexLayer.setSelected(hexState.selected);
     if (!hexFitted) { map.fitBounds(hexLayer.getBounds().pad(0.05)); hexFitted = true; }
   }
 
+  function coverageItems(list, carrier) {
+    const median = hexState.stat === 'median';
+    return list.filter((x) => lowLook(x.lc)).map((x) => ({
+      h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc), z: severity(median ? x.m : x.w),
+      title: `${carrier ? carrier + ' · ' : ''}${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
+    }));
+  }
+
   function selectHex(id) {
     hexState.selected = id;
-    if (hexLayer) hexLayer.setSelected(id);
+    for (const l of [hexLayer, hexLayer2]) if (l) l.setSelected(id);
     renderHexDetail();
   }
 
@@ -983,7 +1065,7 @@
     if (hexState.controlsFor !== sig || !box.firstChild) {
       hexState.controlsFor = sig;
       box.replaceChildren(
-        el('h2', { text: changeView() ? 'Change map' : 'Hex map' }),
+        el('h2', { text: changeView() ? 'Change map' : compareView() ? 'Carrier comparison' : 'Hex map' }),
         el('p', { id: 'hex-status', class: 'muted' }),
         el('div', { id: 'hex-controls' }),
         el('div', { id: 'hex-legend' }),
@@ -1012,6 +1094,9 @@
         const both = hexState.summaries.filter((x) => x.b && x.a).length;
         parts.push(`${both} hex${both === 1 ? '' : 'es'} driven in both periods`);
         if (hexState.facets.months.length < 2) parts.push('a change map needs drives from at least two months');
+      } else if (compareView()) {
+        if (!hexState.right) parts.push('comparing needs drives from a second SIM carrier');
+        else parts.push(`${hexState.carrier} ${hexState.summaries.length} hexes (left), ${hexState.right} ${hexState.rightSummaries.length} (right)`);
       } else parts.push(`${hexState.summaries.length} hexes`);
       const low = hexState.summaries.filter((x) => x.lc && (!changeView() || (x.b && x.a))).length;
       if (low) parts.push(`${low} Low Confidence${prefs.hexLowStyle === 'hide' ? ' (hidden)' : ''}`);
@@ -1031,13 +1116,21 @@
     box.replaceChildren();
     if (!f.carriers.length) { box.append(el('p', { class: 'muted', text: 'No hex data yet. Drives need GPS and hex IDs (every Signal Probe drive has them).' })); return; }
     const change = (fields) => { Object.assign(hexState, fields); refreshHex(); };
-    const show = radios('hex-view', [['coverage', 'Coverage'], ['change', 'Change between two periods']], hexState.view,
+    const show = radios('hex-view', [['coverage', 'Coverage'], ['change', 'Change between two periods'], ['compare', 'Compare two carriers (slider)']], hexState.view,
       (v) => { hexState.selected = null; change({ view: v }); });
     const carrier = el('select', { id: 'hex-carrier', onchange: (e) => change({ carrier: e.target.value }) },
       ...f.carriers.map((c) => el('option', { value: c.name, text: c.name })));
     box.append(
       el('div', { class: 'field-label', text: 'Show' }), show,
-      el('label', { class: 'field-label', for: 'hex-carrier', text: 'SIM carrier' }), carrier,
+      el('label', { class: 'field-label', for: 'hex-carrier', text: compareView() ? 'Left of the slider' : 'SIM carrier' }), carrier,
+      ...(compareView() ? [
+        el('label', { class: 'field-label', for: 'hex-carrier-right', text: 'Right of the slider' }),
+        el('select', { id: 'hex-carrier-right', onchange: (e) => change({ right: e.target.value }) },
+          ...f.carriers.map((c) => el('option', { value: c.name, text: c.name }))),
+        el('div', { class: 'seasons' }, el('button', { class: 'chip-button', text: 'Swap sides',
+          onclick: () => change({ carrier: hexState.right, right: hexState.carrier }) })),
+        el('p', { class: 'muted small', text: 'Drag the line on the map (or use the arrow keys on its handle) to compare. Each carrier is its SIM\'s own carrier, roaming included.' }),
+      ] : []),
       el('div', { class: 'field-label', text: 'Link type' }), el('div', { id: 'hex-link' }),
       el('div', { class: 'field-label', text: 'Hex size' }),
       radios('hex-size', [['road', 'Road Hex (about 130 m)'], ['town', 'Town Hex (about 50 m)']], hexState.size, (v) => { hexState.selected = null; change({ size: v }); }),
@@ -1125,6 +1218,7 @@
     const f = hexState.facets;
     if (!f || !f.carriers.length) return;
     $('#hex-carrier').value = hexState.carrier;
+    if ($('#hex-carrier-right')) $('#hex-carrier-right').value = hexState.right || '';
     const carrier = f.carriers.find((c) => c.name === hexState.carrier);
     $('#hex-link').replaceChildren(radios('hex-link', (carrier ? carrier.links : ['Cell']).map((l) => [l, l === 'Cell' ? 'Cell towers' : 'Satellite']),
       hexState.link, (v) => { hexState.link = v; hexState.selected = null; refreshHex(); }));
@@ -1177,6 +1271,19 @@
     if (!box) return;
     box.replaceChildren();
     if (!hexState.selected) { box.append(el('p', { class: 'muted', text: 'Click a hex to see its numbers.' })); return; }
+    if (compareView()) {
+      box.append(el('h3', { text: 'Selected hex' }));
+      const side = (name, x) => x
+        ? `${hexState.stat === 'median' ? x.mt : x.wt} · ${x.n} s from ${x.d} drive${x.d === 1 ? '' : 's'} · ${x.ns}% no service${x.r ? ` · ${x.r}% roaming` : ''}${x.lc ? ' · Low Confidence' : ''}`
+        : 'Not driven with this SIM';
+      box.append(kv([
+        [hexState.carrier + ' (left)', side(hexState.carrier, hexState.byId.get(hexState.selected))],
+        [(hexState.right || 'Right') + ' (right)', side(hexState.right, hexState.rightById.get(hexState.selected))],
+        ['Showing', hexState.stat === 'median' ? 'Median' : 'Worst 10%'],
+        ['Hex ID', hexState.selected],
+      ]));
+      return;
+    }
     const x = hexState.byId.get(hexState.selected);
     box.append(el('h3', { text: 'Selected hex' }));
     if (!x) { box.append(el('p', { class: 'muted', text: 'No readings in this hex with these choices.' })); return; }
@@ -1215,7 +1322,11 @@
         el('button', { text: 'Hex Summaries, all drives (GeoJSON + CSV)', onclick: exportHexSummaries }),
         changeView()
           ? el('button', { text: 'This change map (GeoJSON + CSV)', onclick: exportChangeMap })
-          : el('button', { text: 'This map (GeoJSON)', onclick: exportHexMap })));
+          : compareView()
+            ? el('div', { class: 'exports' },
+              el('button', { text: 'Left carrier map (GeoJSON)', onclick: () => exportHexMap(hexState.carrier) }),
+              el('button', { text: 'Right carrier map (GeoJSON)', onclick: () => exportHexMap(hexState.right) }))
+            : el('button', { text: 'This map (GeoJSON)', onclick: () => exportHexMap(hexState.carrier) })));
   }
 
   const HEX_README = `Drive Test Hex Summaries (Oregon ODEM), from the Drive Test Viewer.
@@ -1247,12 +1358,12 @@ medianWithStale, worst10WithStale  the same with stale numbers included
     finally { setBusy(null); }
   }
 
-  async function exportHexMap() {
-    if (!hexState.carrier) return;
+  async function exportHexMap(carrier) {
+    if (!carrier) return;
     setBusy('Making the map file…');
     try {
-      const text = await Analysis.mapGeoJson(hexQuery(), excludedIds());
-      const name = ['HexMap', hexState.carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex', hexState.stat === 'median' ? 'median' : 'worst10']
+      const text = await Analysis.mapGeoJson({ ...hexQuery(), carrier }, excludedIds());
+      const name = ['HexMap', carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex', hexState.stat === 'median' ? 'median' : 'worst10']
         .map((p) => p.replace(/[^A-Za-z0-9]+/g, '-')).join('-');
       saveBlob(new Blob([text], { type: 'application/geo+json' }), name + '.geojson');
     } catch (err) { toast('Could not make the map file: ' + (err.message || err)); }

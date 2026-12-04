@@ -41,6 +41,8 @@ For the drive you picked:
 - Excluded drives are always left out.
 - **Hex Summaries, all drives** saves a ZIP of Road Hex and Town Hex files as GeoJSON and CSV, one row per hex, carrier, link type, month and placement, with a README. They hold no times, people or vehicles. **This map** saves just the hexes on screen as GeoJSON.
 
+**Compare two carriers (slider)** (under Show) puts one SIM carrier left of a line on the map and another right of it. Drag the line (or its handle; the arrow keys move it too) to wipe between them over the same roads. Both sides use the same link type, size, months, placement and Low Confidence choices, and "Swap sides" trades them. Clicking a hex shows both carriers' numbers side by side, and each side exports as GeoJSON.
+
 **Change between two periods** (under Show) compares the same hexes in a Before and an After set of months, by default the latest month against every earlier one. Each hex driven in both is:
 
 - **Lost service** or **Gained service** if the median (or worst 10%) went to or from No service, or the share of no-service time moved by 25 points or more;
@@ -90,6 +92,12 @@ This checks the hex map with a made-up four-drive library on one road: colors, L
 ```bash
 node viewer/test/change.mjs
 ```
+
+```bash
+node viewer/test/compare.mjs
+```
+
+This checks the carrier slider with a made-up T-Mobile drive and AT&T drive on one road: each side's color on screen, dragging the line, the arrow keys, clicking a hex, swapping sides, and that the slider goes away outside the comparison.
 
 This checks the change map with two November and two December drives on one road: Better, About the same, Gained and Lost service, hexes driven only after, the Before/After choices, clicking a hex and the export.
 

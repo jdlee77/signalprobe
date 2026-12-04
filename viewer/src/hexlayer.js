@@ -18,6 +18,8 @@ const HexLayer = L.Renderer.extend({
    *   alpha: optional fill opacity, z: drawing order, higher on top (worse coverage) }]
    * @param opts.res H3 resolution of the hexes (10 Road Hex, 11 Town Hex)
    * @param opts.onClick (hex) => void
+   * @param opts.side 'left' or 'right' for the carrier slider: the layer shows only on that side of
+   *   [setSplit]'s line, and only answers clicks there
    */
   initialize(hexes, opts) {
     L.Renderer.prototype.initialize.call(this, {});
@@ -52,11 +54,31 @@ const HexLayer = L.Renderer.extend({
     return null;
   },
 
+  /** The slider line, in map container pixels from the left. */
+  setSplit(x) { this._split = x; this._applyClip(); },
+
+  _mySide(containerX) {
+    const side = this._opts.side;
+    if (!side || this._split == null) return true;
+    return side === 'left' ? containerX < this._split : containerX >= this._split;
+  },
+
+  // Clipped with CSS, in the canvas's own pixels, so it stays right while the map pans.
+  _applyClip() {
+    if (!this._opts.side || !this._container || !this._map || this._split == null) return;
+    const r = this._container.getBoundingClientRect(), box = this._map.getContainer().getBoundingClientRect();
+    const scale = r.width / (this._container.offsetWidth || r.width || 1);
+    const x = Math.max(0, (box.left + this._split - r.left) / scale);
+    const w = this._container.offsetWidth;
+    this._container.style.clipPath = this._opts.side === 'left' ? `inset(0 ${Math.max(0, w - x)}px 0 0)` : `inset(0 0 0 ${Math.min(w, x)}px)`;
+  },
+
   getEvents() {
     const events = L.Renderer.prototype.getEvents.call(this);
     events.mousemove = this._onMouseMove;
     events.click = this._onClick;
     events.mouseout = this._onMouseOut;
+    if (this._opts.side) { events.move = this._applyClip; events.resize = this._applyClip; }
     return events;
   },
 
@@ -99,6 +121,7 @@ const HexLayer = L.Renderer.extend({
     c.style.height = size.y + 'px';
     this._ratio = m;
     this._draw();
+    this._applyClip();
   },
 
   setSelected(hex) { this._selected = hex; if (this._ctx) this._draw(); },
@@ -156,6 +179,7 @@ const HexLayer = L.Renderer.extend({
   },
 
   _onMouseMove(e) {
+    if (!this._mySide(e.containerPoint.x)) { this._hover = undefined; return; }
     const x = this.hexAt(e.latlng), box = this._map.getContainer();
     if (x === this._hover) return;
     this._hover = x;
@@ -166,6 +190,7 @@ const HexLayer = L.Renderer.extend({
   _onMouseOut() { this._hover = null; if (!this._map) return; const box = this._map.getContainer(); box.style.cursor = ''; box.title = ''; },
 
   _onClick(e) {
+    if (!this._mySide(e.containerPoint.x)) return;
     const x = this.hexAt(e.latlng);
     if (x && this._opts.onClick) this._opts.onClick(x.h);
   },
