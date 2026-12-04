@@ -52,6 +52,9 @@ A small periodic test (every ~30 s) of whether data actually gets through, recor
 The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
 _Not:_ "overlay" (that is what a map app calls an imported file).
 
+**Drive Library**
+The shared folder holding every Drive's raw data file, one per Drive, kept where ODEM staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
+
 ## Live
 
 **Live Feed**
