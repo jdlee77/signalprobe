@@ -55,7 +55,10 @@ _Not:_ "overlay" (that is what a map app calls an imported file).
 ## Live
 
 **Live Feed**
-Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves three uses: watching a drive team find dead zones as it happens, building a coverage map others can see during and after the Drive, and knowing where the drive vehicle is. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Only people in the Drive Test group or mission see it. The Drive's full record still comes from its export.
+Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves three uses: watching a drive team find dead zones as it happens, building a coverage map others can see during and after the Drive, and knowing where the drive vehicle is. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Only people in the Drive Test mission see it. Each phone has its own TAK server account. Live Update points fade after 24 hours; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
+
+**Vehicle Marker**
+A moving marker on the Live Feed showing where the drive vehicle is, labeled with the Vehicle's unit number. It disappears about 2 minutes after the last update, so a vehicle that stops reporting shows as gone, not frozen in place.
 
 **Live Update**
 One summary per Radio for one interval of a Drive: the worst Service Status and typical strength across that interval's Readings, at the vehicle's latest position. A change of Service Status or Link Type (lost service, back in service, onto satellite, roaming) sends a Live Update at once, without waiting for the interval.
