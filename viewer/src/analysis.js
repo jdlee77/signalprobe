@@ -70,6 +70,12 @@ const Analysis = (() => {
           const ids = JSON.parse(library.summariesJson(m.query, m.excluded)).map((s) => s.h);
           return library.mapGeoJson(m.query, m.excluded, shapes(ids));
         },
+        changes: (m) => library.changesJson(m.query, m.excluded),
+        changeZip: (m) => {
+          const ids = JSON.parse(library.changesJson(m.query, m.excluded)).map((c) => c.h);
+          const files = library.changeFiles(m.query, m.excluded, shapes(ids));
+          return R.zipTexts([m.name + '.geojson', m.name + '.csv', 'README.txt'], [files[0], files[1], m.readme]);
+        },
         exportZip: (m) => {
           const names = [], texts = [];
           for (const [size, label] of [['road', 'RoadHex'], ['town', 'TownHex']]) {
@@ -176,6 +182,8 @@ const Analysis = (() => {
     facets: (excluded) => ask('facets', { excluded: JSON.stringify(excluded) }).then(JSON.parse),
     summaries: (query, excluded) => ask('summaries', { query: JSON.stringify(query), excluded: JSON.stringify(excluded) }).then(JSON.parse),
     mapGeoJson: (query, excluded) => ask('mapGeoJson', { query: JSON.stringify(query), excluded: JSON.stringify(excluded) }),
+    changes: (query, excluded) => ask('changes', { query: JSON.stringify(query), excluded: JSON.stringify(excluded) }).then(JSON.parse),
+    changeZip: (query, excluded, name, readme) => ask('changeZip', { query: JSON.stringify(query), excluded: JSON.stringify(excluded), name, readme }),
     exportZip: (excluded, readme) => ask('exportZip', { excluded: JSON.stringify(excluded), readme }),
   };
 })();

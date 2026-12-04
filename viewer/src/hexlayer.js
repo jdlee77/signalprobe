@@ -7,7 +7,7 @@ const HexLayer = L.Renderer.extend({
   options: { padding: 0.5 },
 
   /**
-   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, title: text }]
+   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, title: text, alpha: optional fill opacity }]
    * @param opts.res H3 resolution of the hexes (10 Road Hex, 11 Town Hex)
    * @param opts.onClick (hex) => void
    */
@@ -111,7 +111,7 @@ const HexLayer = L.Renderer.extend({
     for (const x of this._hexes) {
       if (x.box[2] * k - o.x < b.min.x || x.box[0] * k - o.x > b.max.x || x.box[3] * k - o.y < b.min.y || x.box[1] * k - o.y > b.max.y) continue;
       path(x);
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = x.alpha == null ? 0.72 : x.alpha;
       ctx.fillStyle = x.fill;
       ctx.fill();
       ctx.globalAlpha = 1;

@@ -849,6 +849,8 @@
     placements: [...HANDHELD],    // phone placements counted (decided for V3: handheld by default)
     includeStale: false,
     selected: null, byId: new Map(), summaries: [], facets: null, controlsFor: null,
+    // Change map (V4): 'coverage' shows one period, 'change' compares Before with After.
+    view: 'coverage', before: null, after: null, showOneSided: true,
   };
   let hexLayer = null, hexSeq = 0, hexTimer = null, hexFitted = false;
 
@@ -898,7 +900,19 @@
   const hexQuery = () => ({
     size: hexState.size, carrier: hexState.carrier, link: hexState.link, months: hexState.months,
     placements: hexState.placements, includeStale: hexState.includeStale,
+    before: hexState.before, after: hexState.after, stat: hexState.stat,
   });
+  const changeView = () => hexState.view === 'change';
+
+  // Before and After default to "the latest month against every earlier one", and are reset when
+  // the library's months change under them.
+  function checkPeriods(months) {
+    const ok = (list) => Array.isArray(list) && list.every((m) => months.includes(m));
+    if (!ok(hexState.before) || !ok(hexState.after) || !hexState.after.length) {
+      hexState.after = months.slice(-1);
+      hexState.before = months.slice(0, -1);
+    }
+  }
 
   async function refreshHex() {
     const seq = ++hexSeq;
@@ -909,7 +923,8 @@
     if (!facets.carriers.some((c) => c.name === hexState.carrier)) hexState.carrier = facets.carriers.length ? facets.carriers[0].name : null;
     const carrier = facets.carriers.find((c) => c.name === hexState.carrier);
     if (carrier && !carrier.links.includes(hexState.link)) hexState.link = carrier.links[0];
-    const summaries = hexState.carrier ? await Analysis.summaries(hexQuery(), excluded) : [];
+    if (changeView()) checkPeriods(facets.months);
+    const summaries = !hexState.carrier ? [] : changeView() ? await Analysis.changes(hexQuery(), excluded) : await Analysis.summaries(hexQuery(), excluded);
     if (seq !== hexSeq) return;
     hexState.summaries = summaries;
     hexState.byId = new Map(summaries.map((x) => [x.h, x]));
@@ -920,7 +935,11 @@
   function drawHexes() {
     removeHexLayer();
     const median = hexState.stat === 'median';
-    const items = hexState.summaries.map((x) => ({
+    const items = changeView() ? hexState.summaries.filter((x) => hexState.showOneSided || (x.b && x.a)).map((x) => ({
+      h: x.h, fill: x.c, hatched: x.lc && !!(x.b && x.a), alpha: x.b && x.a ? 0.8 : 0.3,
+      title: x.t + (x.dl != null && x.k !== 'same' ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${hexState.link === 'Satellite' ? ' level' : ' dB'})` : '')
+        + (x.b && x.a ? ` · before ${x.b.t}, after ${x.a.t}` : ''),
+    })) : hexState.summaries.map((x) => ({
       h: x.h, fill: median ? x.mc : x.wc, hatched: x.lc,
       title: `${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
     }));
@@ -940,11 +959,11 @@
   function renderHexPanel() {
     const box = $('#hexpanel');
     const f = hexState.facets;
-    const sig = JSON.stringify([f.carriers, f.months]);
+    const sig = JSON.stringify([f.carriers, f.months, hexState.view]);
     if (hexState.controlsFor !== sig || !box.firstChild) {
       hexState.controlsFor = sig;
       box.replaceChildren(
-        el('h2', { text: 'Hex map' }),
+        el('h2', { text: changeView() ? 'Change map' : 'Hex map' }),
         el('p', { id: 'hex-status', class: 'muted' }),
         el('div', { id: 'hex-controls' }),
         el('div', { id: 'hex-legend' }),
@@ -969,7 +988,11 @@
       parts.push(`Built from ${hexState.facets.drives} drive${hexState.facets.drives === 1 ? '' : 's'}`);
       if (excluded) parts.push(`${excluded} excluded drive${excluded === 1 ? '' : 's'} left out`);
       if (ready < total) parts.push(`still reading ${total - ready} of ${total}…`);
-      parts.push(`${hexState.summaries.length} hexes shown`);
+      if (changeView()) {
+        const both = hexState.summaries.filter((x) => x.b && x.a).length;
+        parts.push(`${both} hex${both === 1 ? '' : 'es'} driven in both periods`);
+        if (hexState.facets.months.length < 2) parts.push('a change map needs drives from at least two months');
+      } else parts.push(`${hexState.summaries.length} hexes shown`);
     }
     $('#hex-status').textContent = parts.join(' · ');
   }
@@ -986,15 +1009,26 @@
     box.replaceChildren();
     if (!f.carriers.length) { box.append(el('p', { class: 'muted', text: 'No hex data yet. Drives need GPS and hex IDs (every Signal Probe drive has them).' })); return; }
     const change = (fields) => { Object.assign(hexState, fields); refreshHex(); };
+    const show = radios('hex-view', [['coverage', 'Coverage'], ['change', 'Change between two periods']], hexState.view,
+      (v) => { hexState.selected = null; change({ view: v }); });
     const carrier = el('select', { id: 'hex-carrier', onchange: (e) => change({ carrier: e.target.value }) },
       ...f.carriers.map((c) => el('option', { value: c.name, text: c.name })));
     box.append(
+      el('div', { class: 'field-label', text: 'Show' }), show,
       el('label', { class: 'field-label', for: 'hex-carrier', text: 'SIM carrier' }), carrier,
       el('div', { class: 'field-label', text: 'Link type' }), el('div', { id: 'hex-link' }),
       el('div', { class: 'field-label', text: 'Hex size' }),
       radios('hex-size', [['road', 'Road Hex (about 130 m)'], ['town', 'Town Hex (about 50 m)']], hexState.size, (v) => { hexState.selected = null; change({ size: v }); }),
-      el('div', { class: 'field-label', text: 'Color by' }),
-      radios('hex-stat', [['median', 'Median'], ['worst', 'Worst 10%']], hexState.stat, (v) => { hexState.stat = v; drawHexes(); renderHexLegend(); }),
+      el('div', { class: 'field-label', text: changeView() ? 'Compare' : 'Color by' }),
+      radios('hex-stat', [['median', 'Median'], ['worst', 'Worst 10%']], hexState.stat,
+        (v) => { if (changeView()) change({ stat: v }); else { hexState.stat = v; drawHexes(); renderHexLegend(); } }),
+      ...(changeView() ? periodControls(f, change) : monthControls(f, change)),
+      el('div', { class: 'field-label', text: 'Phone placement' }),
+      ...placementControls(change));
+  }
+
+  function monthControls(f, change) {
+    return [
       el('div', { class: 'field-label', text: 'Months' }),
       el('div', { class: 'seasons' },
         el('button', { class: 'chip-button', text: 'All', onclick: () => change({ months: null }) }),
@@ -1006,8 +1040,30 @@
         ...f.months.map((m) => el('label', {}, el('input', { type: 'checkbox', value: m, onchange: () => {
           const on = [...document.querySelectorAll('#hex-months input:checked')].map((i) => i.value);
           change({ months: on.length === f.months.length ? null : on });
-        } }), ' ' + monthName(m)))),
-      el('div', { class: 'field-label', text: 'Phone placement' }),
+        } }), ' ' + monthName(m))))];
+  }
+
+  // Before and After: a month can be in one period only, so ticking it in one unticks it in the other.
+  function periodControls(f, change) {
+    const list = (id, mine, other) => el('div', { id, class: 'checks' },
+      ...f.months.map((m) => el('label', {}, el('input', { type: 'checkbox', value: m, onchange: (e) => {
+        const set = new Set(hexState[mine]), rest = new Set(hexState[other]);
+        if (e.target.checked) { set.add(m); rest.delete(m); } else set.delete(m);
+        hexState.selected = null;
+        change({ [mine]: f.months.filter((x) => set.has(x)), [other]: f.months.filter((x) => rest.has(x)) });
+      } }), ' ' + monthName(m))));
+    return [
+      el('div', { class: 'field-label', text: 'Before' }), list('hex-before', 'before', 'after'),
+      el('div', { class: 'field-label', text: 'After' }), list('hex-after', 'after', 'before'),
+      el('div', { class: 'seasons' },
+        el('button', { class: 'chip-button', text: 'Latest month vs. all earlier', onclick: () => change({ before: f.months.slice(0, -1), after: f.months.slice(-1) }) })),
+      el('label', { class: 'switch' }, el('input', { type: 'checkbox', id: 'hex-onesided', onchange: (e) => { hexState.showOneSided = e.target.checked; drawHexes(); } }),
+        ' Show hexes driven in only one period (faint)'),
+    ];
+  }
+
+  function placementControls(change) {
+    return [
       el('div', { id: 'hex-placements', class: 'checks' },
         ...PLACEMENTS.map((p) => el('label', {}, el('input', { type: 'checkbox', value: p, onchange: () => {
           change({ placements: [...document.querySelectorAll('#hex-placements input:checked')].map((i) => i.value) });
@@ -1015,7 +1071,7 @@
       el('p', { class: 'muted small', text: 'External antenna reads stronger and Pocket/bag weaker than a handheld phone, so they are off unless chosen.' }),
       el('label', { class: 'switch' }, el('input', { type: 'checkbox', id: 'hex-stale', onchange: (e) => change({ includeStale: e.target.checked }) }),
         ' Include stale readings'),
-      el('p', { class: 'muted small', text: 'Stale readings are signal numbers the phone repeated from earlier, often from another place. Off, they count as in service but not toward the median and worst 10%.' }));
+      el('p', { class: 'muted small', text: 'Stale readings are signal numbers the phone repeated from earlier, often from another place. Off, they count as in service but not toward the median and worst 10%.' })];
   }
 
   // Puts the controls in step with hexState (after a refresh picked a carrier or link, or a season).
@@ -1027,6 +1083,9 @@
     $('#hex-link').replaceChildren(radios('hex-link', (carrier ? carrier.links : ['Cell']).map((l) => [l, l === 'Cell' ? 'Cell towers' : 'Satellite']),
       hexState.link, (v) => { hexState.link = v; hexState.selected = null; refreshHex(); }));
     for (const i of document.querySelectorAll('#hex-months input')) i.checked = !hexState.months || hexState.months.includes(i.value);
+    for (const i of document.querySelectorAll('#hex-before input')) i.checked = (hexState.before || []).includes(i.value);
+    for (const i of document.querySelectorAll('#hex-after input')) i.checked = (hexState.after || []).includes(i.value);
+    if ($('#hex-onesided')) $('#hex-onesided').checked = hexState.showOneSided;
     for (const i of document.querySelectorAll('#hex-placements input')) i.checked = hexState.placements.includes(i.value);
     $('#hex-stale').checked = hexState.includeStale;
   }
@@ -1035,6 +1094,16 @@
     const box = $('#hex-legend');
     if (!box) return;
     const sw = (color, label, cls = '') => el('div', { class: 'legend-row' }, el('i', { class: 'swatch ' + cls, style: `background:${color}` }), label);
+    if (changeView()) {
+      const step = hexState.link === 'Satellite' ? '1 satellite level' : '6 dB';
+      box.replaceChildren(el('h3', { text: `Change in ${hexState.stat === 'median' ? 'median' : 'worst 10%'}, before to after` }),
+        sw('#08519C', 'Gained service'), sw('#6BAED6', `Better by ${step} or more`), sw('#D9D9D9', 'About the same'),
+        sw('#FD8D3C', `Worse by ${step} or more`), sw('#B30000', 'Lost service'), sw('#000000', 'No service both times'),
+        sw('#9E9E9E', 'No signal numbers, or driven in only one period (faint)'),
+        sw('#c9ced6', 'Low Confidence in either period', 'hatched'),
+        el('p', { class: 'muted small', text: 'Lost or gained service: the statistic changed to or from No service, or the share of time with no service moved by 25 points or more.' }));
+      return;
+    }
     const rows = hexState.link === 'Satellite'
       ? [sw('#1A3A8F', 'Connected through satellite (level on click)'), sw('#9E9E9E', 'No satellite level reported')]
       : [sw('#00A651', 'Strong (> -90 dBm)'), sw('#FFD600', 'Fair (-90 to -105 dBm)'), sw('#FF8C00', 'Weak (-105 to -115 dBm)'),
@@ -1051,6 +1120,20 @@
     const x = hexState.byId.get(hexState.selected);
     box.append(el('h3', { text: 'Selected hex' }));
     if (!x) { box.append(el('p', { class: 'muted', text: 'No readings in this hex with these choices.' })); return; }
+    if (changeView()) {
+      const unit = hexState.link === 'Satellite' ? ' level' : ' dB';
+      const side = (p) => p ? `${p.t} · ${p.n} s from ${p.d} drive${p.d === 1 ? '' : 's'} · ${p.ns}% no service` : 'Not driven';
+      box.append(kv([
+        ['Change', x.t + (x.dl != null ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${unit})` : '')],
+        ['Before', side(x.b)],
+        ['After', side(x.a)],
+        ['No service', x.dns == null ? '' : `${x.dns > 0 ? '+' : ''}${x.dns} points`],
+        ['Months', [x.b && 'before ' + x.b.mo.map(monthName).join(', '), x.a && 'after ' + x.a.mo.map(monthName).join(', ')].filter(Boolean).join('; ')],
+        ['Hex ID', x.h],
+      ]));
+      if (x.lc && x.b && x.a) box.append(el('p', { class: 'muted small', text: 'Low Confidence: one of the periods has fewer than 5 readings or fewer than 2 drives here, so the change may be chance. Drive it again to firm it up.' }));
+      return;
+    }
     box.append(kv([
       ['Median', x.mt],
       ['Worst 10%', x.wt],
@@ -1070,7 +1153,9 @@
       el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside ODEM.' }),
       el('div', { class: 'exports' },
         el('button', { text: 'Hex Summaries, all drives (GeoJSON + CSV)', onclick: exportHexSummaries }),
-        el('button', { text: 'This map (GeoJSON)', onclick: exportHexMap })));
+        changeView()
+          ? el('button', { text: 'This change map (GeoJSON + CSV)', onclick: exportChangeMap })
+          : el('button', { text: 'This map (GeoJSON)', onclick: exportHexMap })));
   }
 
   const HEX_README = `Drive Test Hex Summaries (Oregon ODEM), from the Drive Test Viewer.
@@ -1111,6 +1196,37 @@ medianWithStale, worst10WithStale  the same with stale numbers included
         .map((p) => p.replace(/[^A-Za-z0-9]+/g, '-')).join('-');
       saveBlob(new Blob([text], { type: 'application/geo+json' }), name + '.geojson');
     } catch (err) { toast('Could not make the map file: ' + (err.message || err)); }
+    finally { setBusy(null); }
+  }
+
+  const CHANGE_README = `Drive Test Change Map (Oregon ODEM), from the Drive Test Viewer.
+
+One row per hex: the same hex in two periods (beforeMonths, afterMonths), for one SIM carrier and
+link type. Excluded drives are left out. GeoJSON (hexagon shapes, for ArcGIS or CalTopo) and CSV.
+
+change          Gained service, Better, About the same, Worse, Lost service, No service both times,
+                No signal numbers, Driven only before, Driven only after
+                Lost/Gained service: the statistic went to or from No service, or the share of
+                no-service time moved by 25 points or more. Better/Worse: the statistic moved by
+                6 dB (1 satellite level) or more.
+statistic       median or worst 10%, as chosen in the viewer
+changeValue     after minus before, in dB (or satellite levels)
+beforeValue, afterValue, before, after   each period's statistic, as a number and in words
+beforeNoServicePct, afterNoServicePct, noServiceChangePts   share of time with no service
+lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
+`;
+
+  async function exportChangeMap() {
+    if (!hexState.carrier) return;
+    setBusy('Making the change map…');
+    try {
+      const name = ['ChangeMap', hexState.carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex',
+        (hexState.before || []).join('+') || 'none', 'to', (hexState.after || []).join('+') || 'none']
+        .map((p) => p.replace(/[^A-Za-z0-9+]+/g, '-')).join('-');
+      const bytes = await Analysis.changeZip(hexQuery(), excludedIds(), name, CHANGE_README);
+      const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
+      saveBlob(blob, name + '.zip');
+    } catch (err) { toast('Could not make the change map: ' + (err.message || err)); }
     finally { setBusy(null); }
   }
 

@@ -39,6 +39,14 @@ For the drive you picked:
 - Excluded drives are always left out.
 - **Hex Summaries, all drives** saves a ZIP of Road Hex and Town Hex files as GeoJSON and CSV, one row per hex, carrier, link type, month and placement, with a README. They hold no times, people or vehicles. **This map** saves just the hexes on screen as GeoJSON.
 
+**Change between two periods** (under Show) compares the same hexes in a Before and an After set of months, by default the latest month against every earlier one. Each hex driven in both is:
+
+- **Lost service** or **Gained service** if the median (or worst 10%) went to or from No service, or the share of no-service time moved by 25 points or more;
+- otherwise **Better** or **Worse** if it moved by 6 dB (1 satellite level) or more, and **About the same** if not;
+- **No service both times** in black.
+
+Hexes driven in only one period are faint, and can be hidden. Hatched means Low Confidence in either period. Click a hex to see both periods side by side. **This change map** saves it as GeoJSON and CSV with a README. The rules are in `HexChange` in the shared rules.
+
 Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
 
 **Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
@@ -76,6 +84,12 @@ node viewer/test/hex.mjs
 ```
 
 This checks the hex map with a made-up four-drive library on one road: colors, Low Confidence, a dead spot, stale readings, the month and placement filters, clicking a hex, both exports, and that an excluded drive never shows.
+
+```bash
+node viewer/test/change.mjs
+```
+
+This checks the change map with two November and two December drives on one road: Better, About the same, Gained and Lost service, hexes driven only after, the Before/After choices, clicking a hex and the export.
 
 ```bash
 node viewer/test/perf.mjs

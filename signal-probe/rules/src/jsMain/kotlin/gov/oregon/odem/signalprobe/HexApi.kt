@@ -131,6 +131,58 @@ class HexLibrary {
         return arrayOf(featureCollection(features), csv.toString())
     }
 
+    /**
+     * The change map (V4) for a query that also has "before" and "after" (month lists) and "stat"
+     * ("median" or "worst"): [{"h" hex, "k" kind key, "c" color, "t" words, "lc" Low Confidence,
+     * "dl" change in dB or levels, "dns" change in no-service points, "b"/"a" each period's
+     * {"t" words, "n" readings, "d" drives, "ns" no-service %, "mo" months} or null}].
+     */
+    fun changesJson(queryJson: String, excludedJson: String): String {
+        val (q, before, after, worst) = changeQuery(queryJson)
+        fun side(s: HexSummary.Stats?) = if (s == null) JsonNull else JsonObject(mapOf(
+            "t" to JsonPrimitive(HexSummary.look(HexChange.value(s, worst), q.link).second),
+            "n" to JsonPrimitive(s.readings), "d" to JsonPrimitive(s.drives),
+            "ns" to JsonPrimitive(HexSummary.share(s.noService, s.readings)), "st" to JsonPrimitive(HexSummary.share(s.stale, s.readings)),
+            "lc" to JsonPrimitive(s.lowConfidence), "mo" to JsonArray(s.months.map { JsonPrimitive(it) }),
+        ))
+        return JsonArray(HexChange.compare(chosen(excludedJson), q, before, after, worst).map { c ->
+            JsonObject(mapOf(
+                "h" to JsonPrimitive(c.hex), "k" to JsonPrimitive(c.kind.key), "c" to JsonPrimitive(c.kind.hex),
+                "t" to JsonPrimitive(c.kind.label), "lc" to JsonPrimitive(c.lowConfidence),
+                "dl" to (c.delta?.let { JsonPrimitive(it) } ?: JsonNull), "dns" to (c.noServiceDelta?.let { JsonPrimitive(it) } ?: JsonNull),
+                "b" to side(c.before), "a" to side(c.after),
+            ))
+        }).toString()
+    }
+
+    /** The change map as [GeoJSON text, CSV text], one row per hex (HexChange.EXPORT_COLUMNS). */
+    fun changeFiles(queryJson: String, excludedJson: String, geometryJson: String): Array<String> {
+        val (q, before, after, worst) = changeQuery(queryJson)
+        val geometry = MapPoints.parse(geometryJson)
+        val cols = HexChange.EXPORT_COLUMNS
+        val csv = StringBuilder(cols.joinToString(",") + ",centerLat,centerLon\r\n")
+        val features = mutableListOf<JsonObject>()
+        for (c in HexChange.compare(chosen(excludedJson), q, before, after, worst).sortedBy { it.hex }) {
+            val values = HexChange.exportValues(c, q, before, after, worst)
+            val ring = geometry?.get(c.hex) as? JsonArray
+            val center = ring?.let { center(it) }
+            csv.append((values + listOf(center?.first, center?.second)).joinToString(",") { csvCell(it) }).append("\r\n")
+            if (ring != null) features += feature(ring, linkedMapOf<String, kotlinx.serialization.json.JsonElement>().apply {
+                cols.forEachIndexed { i, col -> put(col, jsonOf(values[i])) }
+                put("fill", JsonPrimitive(c.kind.hex))
+            })
+        }
+        return arrayOf(featureCollection(features), csv.toString())
+    }
+
+    private data class ChangeQuery(val q: HexSummary.Query, val before: Set<String>, val after: Set<String>, val worst: Boolean)
+
+    private fun changeQuery(json: String): ChangeQuery {
+        val o = MapPoints.parse(json)!!
+        fun months(key: String) = o.arr(key)?.map { it.jsonPrimitive.content }?.toSet().orEmpty()
+        return ChangeQuery(query(json), months("before"), months("after"), o.str("stat") == "worst")
+    }
+
     private fun query(json: String): HexSummary.Query {
         val o = MapPoints.parse(json)!!
         return HexSummary.Query(
