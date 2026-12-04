@@ -1,0 +1,232 @@
+package gov.oregon.odem.signalprobe
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+import java.util.Base64
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.net.ssl.SSLServerSocket
+import javax.xml.parsers.DocumentBuilderFactory
+
+class TakSetupTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun pref(connect: String, extra: String = "") = """<?xml version='1.0' encoding='ASCII' standalone='yes'?>
+        <preferences>
+          <preference version="1" name="cot_streams">
+            <entry key="count" class="class java.lang.Integer">1</entry>
+            <entry key="description0" class="class java.lang.String">Test TAK</entry>
+            <entry key="enabled0" class="class java.lang.Boolean">true</entry>
+            <entry key="connectString0" class="class java.lang.String">$connect</entry>
+            $extra
+          </preference>
+          <preference version="1" name="com.atakmap.app_preferences">
+            <entry key="caLocation" class="class java.lang.String">/storage/emulated/0/atak/cert/truststore.p12</entry>
+            <entry key="caPassword" class="class java.lang.String">atakatak</entry>
+          </preference>
+        </preferences>""".trimIndent()
+
+    private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { b ->
+        ZipOutputStream(b).use { z -> files.forEach { (n, d) -> z.putNextEntry(ZipEntry(n)); z.write(d); z.closeEntry() } }
+    }.toByteArray()
+
+    /** A TLS CoT server on this machine; every message it receives lands in [got]. */
+    private class FakeTakServer(certs: TakTestCerts) : AutoCloseable {
+        val got = LinkedBlockingQueue<String>()
+        private val socket = (certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { needClientAuth = true }
+        val port get() = socket.localPort
+        init {
+            Thread {
+                try {
+                    while (true) {
+                        val s = socket.accept()
+                        Thread {
+                            try {
+                                val text = StringBuilder(); val buf = ByteArray(4096); val inp = s.getInputStream()
+                                while (true) {
+                                    val n = inp.read(buf); if (n < 0) break
+                                    text.append(String(buf, 0, n))
+                                    while (true) {
+                                        val end = text.indexOf("</event>"); if (end < 0) break
+                                        got += text.substring(0, end + 8); text.delete(0, end + 8)
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }.start()
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true }.start()
+        }
+        override fun close() = socket.close()
+    }
+
+    @Test fun aPackageWithAPhoneCertificateIsReadyAndSendsOverTls() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeTakServer(certs).use { server ->
+            val pkg = zip(
+                "MANIFEST/manifest.xml" to "<MissionPackageManifest/>".toByteArray(),
+                "certs/config.pref" to pref("127.0.0.1:${server.port}:ssl", """
+                    <entry key="certificateLocation0" class="class java.lang.String">cert/client.p12</entry>
+                    <entry key="clientPassword0" class="class java.lang.String">atakatak</entry>""").toByteArray(),
+                "certs/truststore.p12" to certs.trust.readBytes(),
+                "certs/client.p12" to certs.client.readBytes(),
+            )
+            val dir = tmp.newFolder("tak")
+            val c = TakSetup.importPackage(pkg, dir)
+            assertTrue(c.ready)
+            assertEquals("127.0.0.1", c.host); assertEquals("ssl", c.protocol); assertEquals("Test TAK", c.description)
+            assertEquals(c, TakSetup.load(dir))
+
+            val link = TakLink(dir, c)
+            assertTrue(link.lastError ?: "", link.send(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml()))
+            val msg = server.got.poll(10, TimeUnit.SECONDS)
+            assertNotNull(msg)
+            assertTrue(msg!!.contains("<dest mission=\"Drive Test\"/>"))
+            link.close()
+        }
+    }
+
+    @Test fun aServerThePackageDoesNotVouchForIsRefused() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val other = TakTestCerts(tmp.newFolder("other"))   // a different authority
+        FakeTakServer(certs).use { server ->
+            val pkg = zip(
+                "config.pref" to pref("127.0.0.1:${server.port}:ssl", """
+                    <entry key="certificateLocation0" class="class java.lang.String">client.p12</entry>
+                    <entry key="clientPassword0" class="class java.lang.String">atakatak</entry>""").toByteArray(),
+                "truststore.p12" to other.trust.readBytes(),
+                "client.p12" to certs.client.readBytes(),
+            )
+            val dir = tmp.newFolder("tak")
+            val link = TakLink(dir, TakSetup.importPackage(pkg, dir))
+            assertFalse(link.send(LiveFeed.testPoint(null, 44.94, -123.03).xml()))
+            assertNotNull(link.lastError)
+        }
+    }
+
+    @Test fun badPackagesExplainWhatIsWrong() {
+        val dir = tmp.newFolder("tak")
+        fun reason(bytes: ByteArray) = try { TakSetup.importPackage(bytes, dir); fail(); "" } catch (e: TakSetupException) { e.message!! }
+        assertTrue(reason("not a zip".toByteArray()).contains("not a zip"))
+        assertTrue(reason(zip("a.txt" to "x".toByteArray())).contains(".pref"))
+        assertTrue(reason(zip("c.pref" to pref("host:8089:ssl").toByteArray())).contains("truststore.p12"))
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val wrongPw = zip("c.pref" to pref("host:8089:ssl").replace(">atakatak<", ">nope<").toByteArray(), "truststore.p12" to certs.trust.readBytes())
+        assertTrue(reason(wrongPw).contains("wrong password"))
+    }
+
+    /**
+     * Quick Connect: the package has only the server's certificate. Signing in sends a certificate
+     * request that a real authority (keytool) signs, and the issued certificate then opens the CoT connection.
+     */
+    @Test fun enrollmentGetsACertificateThatTheServerAccepts() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val requests = mutableListOf<String>()
+        val goodAuth = "Basic " + Base64.getEncoder().encodeToString("drivephone1:secret".toByteArray())
+        val https = MiniHttps(certs) { path, query, headers, body ->
+            when (path) {
+                "/Marti/api/tls/config" -> {
+                    requests += "config"
+                    if (headers["authorization"] != goodAuth) 401 to ByteArray(0)
+                    else 200 to """<?xml version="1.0"?><ns2:certificateConfig xmlns:ns2="com.bbn.marti.config"><nameEntries>
+                        <nameEntry name="O" value="Oregon"/><nameEntry name="OU" value="ODEM"/></nameEntries></ns2:certificateConfig>""".toByteArray()
+                }
+                "/Marti/api/tls/signClient/v2" -> {
+                    requests += "sign $query"
+                    val csr = File(certs.dir, "phone.csr")
+                    csr.writeText("-----BEGIN NEW CERTIFICATE REQUEST-----\n" +
+                        String(body).chunked(64).joinToString("\n") + "\n-----END NEW CERTIFICATE REQUEST-----\n")
+                    val cer = File(certs.dir, "phone.cer")
+                    certs.signCsr(csr, cer)
+                    fun b64(f: File) = f.readText().lines().filter { !it.startsWith("-----") }.joinToString("")
+                    200 to JSONObject().put("signedCert", b64(cer)).put("ca0", b64(certs.caCert)).toString().toByteArray()
+                }
+                else -> 404 to ByteArray(0)
+            }
+        }
+        try {
+            FakeTakServer(certs).use { server ->
+                val pkg = zip("config.pref" to pref("127.0.0.1:${server.port}:ssl",
+                    """<entry key="enrollForCertificateWithTrust0" class="class java.lang.Boolean">true</entry>""").toByteArray(),
+                    "truststore.p12" to certs.trust.readBytes())
+                val dir = tmp.newFolder("tak")
+                val c = TakSetup.importPackage(pkg, dir).copy(enrollPort = https.port)
+                assertFalse(c.ready); assertTrue(c.enroll)
+
+                try { TakSetup.enroll(dir, c, "drivephone1", "wrong"); fail() } catch (e: TakSetupException) {
+                    assertTrue(e.message!!.contains("username and password"))
+                }
+
+                val done = TakSetup.enroll(dir, c, "drivephone1", "secret")
+                assertTrue(done.ready)
+                assertEquals("drivephone1", done.account)
+                assertFalse("password must not be stored", File(dir, "tak.json").readText().contains("secret"))
+                assertTrue(requests.any { it.startsWith("sign clientUid=signalprobe-") })
+
+                val link = TakLink(dir, TakSetup.load(dir)!!)
+                assertTrue(link.lastError ?: "", link.send(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml()))
+                assertNotNull(server.got.poll(10, TimeUnit.SECONDS))
+                link.close()
+            }
+        } finally { https.close() }
+    }
+
+    /** Just enough HTTPS server for the enrollment calls: one request per connection. */
+    private class MiniHttps(certs: TakTestCerts, handle: (String, String?, Map<String, String>, ByteArray) -> Pair<Int, ByteArray>) : AutoCloseable {
+        private val socket = certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket
+        val port get() = socket.localPort
+        init {
+            Thread {
+                try {
+                    while (true) {
+                        val s = socket.accept()
+                        try {
+                            val inp = java.io.BufferedInputStream(s.getInputStream())
+                            fun line(): String { val b = StringBuilder(); while (true) { val c = inp.read(); if (c < 0 || c == '\n'.code) break; if (c != '\r'.code) b.append(c.toChar()) }; return b.toString() }
+                            val target = line().split(' ')[1]
+                            val headers = mutableMapOf<String, String>()
+                            while (true) { val h = line(); if (h.isEmpty()) break; headers[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim() }
+                            val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { var n = 0; while (n < it.size) n += inp.read(it, n, it.size - n) }
+                            val (code, out) = handle(target.substringBefore('?'), target.substringAfter('?', "").ifEmpty { null }, headers, body)
+                            val o = s.getOutputStream()
+                            o.write("HTTP/1.1 $code X\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray()); o.write(out); o.flush()
+                        } catch (_: Exception) {} finally { s.close() }
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true }.start()
+        }
+        override fun close() = socket.close()
+    }
+
+    @Test fun cotPointIsWellFormedAndNamesNoOne() {
+        val xml = CotPoint("uid-1", 44.5, -123.25, 4.0, "#E20074", "SIM 1 T-Mobile · Weak", "Line 1\nA & B <c>",
+            0L, 60_000L, "Drive Test", mapOf("serviceStatus" to "In Service")).xml()
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val event = doc.documentElement
+        assertEquals("b-m-p-s-m", event.getAttribute("type"))
+        assertEquals("1970-01-01T00:01:00.000Z", event.getAttribute("stale"))
+        assertEquals("Line 1\nA & B <c>", doc.getElementsByTagName("remarks").item(0).textContent)
+        assertEquals((0xFFE20074).toInt().toString(), (doc.getElementsByTagName("color").item(0) as org.w3c.dom.Element).getAttribute("argb"))
+        assertEquals("Drive Test", (doc.getElementsByTagName("dest").item(0) as org.w3c.dom.Element).getAttribute("mission"))
+        assertNull(doc.getElementsByTagName("takv").item(0))   // no device details
+        assertEquals(0, doc.getElementsByTagName("uid").length) // no Droid/device uid element
+    }
+
+    @Test fun nameEntriesSkipTheCommonName() {
+        val xml = """<certificateConfig><nameEntries><nameEntry name="O" value="TAK"/><nameEntry name="CN" value="x"/></nameEntries></certificateConfig>"""
+        assertEquals(listOf("O" to "TAK"), TakSetup.nameEntries(xml.toByteArray()))
+    }
+}

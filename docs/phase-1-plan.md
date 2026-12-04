@@ -142,4 +142,4 @@ Phase 1 is done when all three pass the "what done means" list at the top.
 - Phone list (blocks M1)
 - Whether ODEM phones are under device management (affects distribution after Phase 1)
 - GitHub home (needed before M2 so nothing is lost)
-- TAK server admin: open "Drive Test" mission, one account and connection package per drive phone, optional automatic mission for chosen groups, about 1 MB per hour per phone allowed (needed before M5b)
+- TAK server admin: open "Drive Test" mission (people who join can only view it; only drive phones add to it), one account and connection package per drive phone, optional automatic mission for chosen groups, about 1 MB per hour per phone allowed (needed before M5b)

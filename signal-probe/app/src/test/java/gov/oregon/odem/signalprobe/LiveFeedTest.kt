@@ -1,0 +1,82 @@
+package gov.oregon.odem.signalprobe
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LiveFeedTest {
+    private var clock = 1_000_000L
+    private val sent = mutableListOf<String>()
+    private var online = true
+    private val feed = LiveFeed(30_000, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1")
+
+    private fun cell(status: String, dbm: Int?, strength: String = "Fair", color: String = "#E20074") = JSONObject()
+        .put("layer", "SIM 1 T-Mobile · Cell").put("serviceStatus", status).put("strength", strength)
+        .put("signalDbm", dbm ?: JSONObject.NULL).put("linkType", "Terrestrial").put("marker-color", color)
+        .put("description", "Home around town\nSIM 1 T-Mobile · Cell")
+    private val sat = JSONObject().put("layer", "SIM 1 T-Mobile · Satellite").put("serviceStatus", "In Service")
+        .put("strength", "Satellite level 2 of 4").put("linkType", "Satellite").put("marker-color", MapStyle.SATELLITE_HEX)
+
+    /** Runs [n] seconds, each offering [points]. */
+    private fun seconds(n: Int, vararg points: JSONObject) = repeat(n) { feed.offer(points.toList(), 44.5, -123.0, 4.0); clock += 1000 }
+
+    private fun attr(xml: String, name: String) = Regex("$name=\"([^\"]*)\"").find(xml)?.groupValues?.get(1)
+
+    @Test fun onePerIntervalWithTheMedianStrength() {
+        seconds(1, cell("In Service", -95))                      // first second: a new layer sends at once
+        assertEquals(1, sent.size)
+        for (d in listOf(-80, -120, -100, -101, -99)) seconds(1, cell("In Service", d))
+        seconds(24, cell("In Service", -100))
+        assertEquals(1, sent.size)                               // nothing more until 30 s have passed
+        seconds(1, cell("In Service", -100))
+        assertEquals(2, sent.size)
+        assertEquals("-100", attr(sent[1], "signalDbm"))         // median, not the -120 spike
+        assertEquals("SIM 1 T-Mobile · Fair", attr(sent[1], "callsign"))
+        assertTrue(sent.all { it.contains("<dest mission=\"Drive Test\"/>") })
+    }
+
+    @Test fun losingServiceSendsAtOnceAndWins() {
+        seconds(10, cell("In Service", -100))
+        val before = sent.size
+        seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        assertEquals(before + 1, sent.size)
+        assertEquals("No Service", attr(sent.last(), "serviceStatus"))
+        // Flickering back and forth within 5 s doesn't flood the server.
+        seconds(1, cell("In Service", -100)); seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        assertEquals(before + 1, sent.size)
+    }
+
+    @Test fun satelliteGetsItsOwnUpdatesAndALastOneWhenItEnds() {
+        seconds(5, cell("In Service", -100))
+        seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
+        assertTrue(sent.any { attr(it, "linkType") == "Satellite" })
+        val satCount = sent.count { attr(it, "linkType") == "Satellite" }
+        seconds(10, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
+        seconds(1, cell("In Service", -100))                     // satellite ended
+        assertEquals(satCount + 1, sent.count { attr(it, "linkType") == "Satellite" })
+    }
+
+    @Test fun aDeadZoneBecomesOneCatchUpUpdate() {
+        seconds(31, cell("In Service", -100))
+        val before = sent.size
+        online = false
+        seconds(5, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))   // can't send
+        seconds(600, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        assertTrue(feed.status(clock).startsWith("Live: waiting for signal"))
+        online = true
+        seconds(40, cell("In Service", -100))
+        val after = sent.drop(before)
+        val catchUps = after.filter { attr(it, "catchUp") == "true" }
+        assertEquals(1, catchUps.size)
+        assertTrue(catchUps[0].contains("No updates for 10 min"))
+        assertTrue(catchUps[0].contains("No Service 10 min"))
+        assertTrue(after.size <= 4)                              // no replay of the missed intervals
+        assertTrue(feed.status(clock).startsWith("Live: sent"))
+    }
+
+    @Test fun pointsFadeAfter24Hours() {
+        seconds(1, cell("In Service", -100))
+        assertEquals(CotPoint.iso(1_000_000L + LiveFeed.POINT_LIFE_MS), attr(sent[0], "stale"))
+    }
+}

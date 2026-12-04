@@ -1,0 +1,330 @@
+package gov.oregon.odem.signalprobe
+
+import org.json.JSONObject
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.Base64
+import java.util.UUID
+import java.util.zip.ZipInputStream
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSession
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * How this phone reaches the TAK server (CONTEXT.md: Live Feed). Set up once by importing the
+ * connection data package a TAK admin makes for ATAK: a zip holding a .pref file (server address)
+ * and certificate files. Two kinds exist:
+ *  - with a client certificate: ready to use;
+ *  - enrollment ("Quick Connect"): only the server's certificate; the phone signs in once with a
+ *    username and password and the server issues its certificate (port 8446).
+ * Plain Kotlin and javax only, so it runs in unit tests.
+ */
+data class TakConfig(
+    val host: String,
+    val port: Int,
+    /** "ssl" (normal, port 8089) or "tcp" (unencrypted, lab servers only). */
+    val protocol: String,
+    val description: String,
+    /** Server certificate store (PKCS#12) file name inside the setup folder, or null to trust the phone's built-in list. */
+    val trustFile: String?,
+    val trustPassword: String?,
+    /** This phone's certificate (PKCS#12), or null until enrollment. */
+    val clientFile: String?,
+    val clientPassword: String?,
+    /** True when the package asks for a username and password to get a certificate. */
+    val enroll: Boolean,
+    val enrollPort: Int = 8446,
+    val mission: String = "Drive Test",
+    val account: String? = null,
+) {
+    val ready get() = protocol == "tcp" || clientFile != null
+
+    fun toJson(): JSONObject = JSONObject().put("host", host).put("port", port).put("protocol", protocol)
+        .put("description", description).put("trustFile", trustFile ?: JSONObject.NULL)
+        .put("trustPassword", trustPassword ?: JSONObject.NULL).put("clientFile", clientFile ?: JSONObject.NULL)
+        .put("clientPassword", clientPassword ?: JSONObject.NULL).put("enroll", enroll).put("enrollPort", enrollPort)
+        .put("mission", mission).put("account", account ?: JSONObject.NULL)
+
+    companion object {
+        fun fromJson(o: JSONObject) = TakConfig(
+            o.getString("host"), o.getInt("port"), o.getString("protocol"), o.optString("description"),
+            o.str("trustFile"), o.str("trustPassword"), o.str("clientFile"), o.str("clientPassword"),
+            o.optBoolean("enroll"), o.optInt("enrollPort", 8446), o.optString("mission", "Drive Test"), o.str("account"),
+        )
+        private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }
+    }
+}
+
+class TakSetupException(message: String) : Exception(message)
+
+object TakSetup {
+    private const val CONFIG = "tak.json"
+
+    fun load(dir: File): TakConfig? = File(dir, CONFIG).takeIf { it.exists() }?.let {
+        try { TakConfig.fromJson(JSONObject(it.readText())) } catch (_: Exception) { null }
+    }
+
+    fun save(dir: File, c: TakConfig) { dir.mkdirs(); File(dir, CONFIG).writeText(c.toJson().toString(2)) }
+
+    fun remove(dir: File) { dir.listFiles()?.forEach { it.delete() } }
+
+    /**
+     * Reads a connection data package and stores what it needs in [dir] (app-private storage).
+     * Throws [TakSetupException] with a plain-language reason when the zip is not one.
+     */
+    fun importPackage(zip: ByteArray, dir: File): TakConfig {
+        val files = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(zip)).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (!e.isDirectory) files[e.name.substringAfterLast('/')] = z.readBytes()
+            }
+        }
+        if (files.isEmpty()) throw TakSetupException("That file is not a zip, or it is empty.")
+        val pref = files.entries.firstOrNull { it.key.endsWith(".pref", true) }?.value
+            ?: throw TakSetupException("No .pref file inside. Ask your TAK admin for an ATAK connection package.")
+        val entries = prefEntries(pref)
+
+        val connect = entries["connectString0"]
+            ?: throw TakSetupException("The package names no TAK server (connectString0 missing).")
+        val parts = connect.split(':')
+        if (parts.size != 3) throw TakSetupException("Unexpected server address \"$connect\".")
+        val protocol = parts[2].lowercase()
+        if (protocol != "ssl" && protocol != "tcp") throw TakSetupException("Unsupported connection type \"${parts[2]}\".")
+
+        fun fileFor(key: String): Pair<String, ByteArray>? = entries[key]?.substringAfterLast('/')?.let { n ->
+            files[n]?.let { n to it } ?: throw TakSetupException("The package refers to $n but doesn't contain it.")
+        }
+        val trust = fileFor("caLocation0") ?: fileFor("caLocation")
+        val client = fileFor("certificateLocation0") ?: fileFor("certificateLocation")
+        val enroll = entries["enrollForCertificateWithTrust0"]?.toBoolean() == true || (client == null && protocol == "ssl")
+
+        remove(dir); dir.mkdirs()
+        trust?.let { File(dir, "trust.p12").writeBytes(it.second) }
+        client?.let { File(dir, "client.p12").writeBytes(it.second) }
+        val config = TakConfig(
+            host = parts[0], port = parts[1].toIntOrNull() ?: throw TakSetupException("Bad port in \"$connect\"."),
+            protocol = protocol,
+            description = entries["description0"] ?: parts[0],
+            trustFile = trust?.let { "trust.p12" },
+            trustPassword = entries["caPassword0"] ?: entries["caPassword"],
+            clientFile = client?.let { "client.p12" },
+            clientPassword = entries["clientPassword0"] ?: entries["clientPassword"],
+            enroll = enroll,
+        )
+        // Fail now, not on the road, if a password is wrong or a file is damaged.
+        config.trustFile?.let { keyStore(File(dir, it), config.trustPassword, "server certificate") }
+        config.clientFile?.let { keyStore(File(dir, it), config.clientPassword, "phone certificate") }
+        save(dir, config)
+        return config
+    }
+
+    /** Every <entry key="...">value</entry> in an ATAK .pref file, from all its preference sections. */
+    internal fun prefEntries(xml: ByteArray): Map<String, String> {
+        val doc = secureXml().parse(ByteArrayInputStream(xml))
+        val nodes = doc.getElementsByTagName("entry")
+        return (0 until nodes.length).associate { i ->
+            val e = nodes.item(i) as Element
+            e.getAttribute("key") to e.textContent.trim()
+        }
+    }
+
+    private fun secureXml() = DocumentBuilderFactory.newInstance().apply {
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        isExpandEntityReferences = false
+    }.newDocumentBuilder()
+
+    private fun keyStore(f: File, password: String?, what: String): KeyStore = try {
+        KeyStore.getInstance("PKCS12").apply { f.inputStream().use { load(it, password?.toCharArray()) } }
+    } catch (e: Exception) {
+        throw TakSetupException("Could not open the $what (wrong password or damaged file).")
+    }
+
+    // ---------- TLS ----------
+
+    /**
+     * A TLS context that presents this phone's certificate and trusts the package's server
+     * certificate, falling back to the phone's built-in list (servers with a public certificate).
+     */
+    fun sslContext(dir: File, c: TakConfig): SSLContext {
+        val kms = c.clientFile?.let { f ->
+            KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore(File(dir, f), c.clientPassword, "phone certificate"), c.clientPassword?.toCharArray())
+            }.keyManagers
+        }
+        return SSLContext.getInstance("TLS").apply { init(kms, arrayOf(trustManager(dir, c)), SecureRandom()) }
+    }
+
+    private fun pinnedTrust(dir: File, c: TakConfig): X509TrustManager? = c.trustFile?.let { f ->
+        val ks = keyStore(File(dir, f), c.trustPassword, "server certificate")
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(ks) }
+            .trustManagers.filterIsInstance<X509TrustManager>().first()
+    }
+
+    private fun systemTrust(): X509TrustManager =
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
+            .trustManagers.filterIsInstance<X509TrustManager>().first()
+
+    /** Never skips checks: the package's own authority first, then the phone's built-in list. */
+    @android.annotation.SuppressLint("CustomX509TrustManager")
+    private fun trustManager(dir: File, c: TakConfig): X509TrustManager {
+        val pinned = pinnedTrust(dir, c)
+        val system = systemTrust()
+        return object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = system.checkClientTrusted(chain, authType)
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (pinned != null) try { pinned.checkServerTrusted(chain, authType); return } catch (_: Exception) {}
+                system.checkServerTrusted(chain, authType)
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = ((pinned?.acceptedIssuers?.toList() ?: emptyList()) + system.acceptedIssuers.toList()).toTypedArray()
+        }
+    }
+
+    /**
+     * TAK servers often use certificates that don't name the address phones use. A server whose
+     * certificate comes from the admin's own package is trusted by that alone; a server trusted
+     * only through the phone's built-in list must also match its name, as on the web.
+     */
+    fun serverNameOk(dir: File, c: TakConfig, host: String, session: SSLSession): Boolean {
+        if (HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session)) return true
+        val pinned = pinnedTrust(dir, c) ?: return false
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            pinned.checkServerTrusted(session.peerCertificates.map { it as X509Certificate }.toTypedArray(), "RSA"); true
+        } catch (_: Exception) { false }
+    }
+
+    // ---------- Enrollment ----------
+
+    /**
+     * Signs in once with the TAK account's username and password and stores the certificate the
+     * server issues. Uses the TAK server's certificate enrollment service (port 8446).
+     */
+    fun enroll(dir: File, c: TakConfig, username: String, password: String, clientUid: String = "signalprobe-" + UUID.randomUUID()): TakConfig {
+        val ctx = sslContext(dir, c.copy(clientFile = null))
+        val auth = "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
+        fun open(path: String): HttpsURLConnection {
+            val conn = URL("https://${c.host}:${c.enrollPort}$path").openConnection() as HttpsURLConnection
+            conn.sslSocketFactory = ctx.socketFactory
+            conn.setHostnameVerifier { h, s -> serverNameOk(dir, c, h, s) }
+            conn.connectTimeout = 10_000; conn.readTimeout = 20_000
+            conn.setRequestProperty("Authorization", auth)
+            return conn
+        }
+
+        val cfg = open("/Marti/api/tls/config")
+        val names = when (val code = cfg.responseCode) {
+            200 -> nameEntries(cfg.inputStream.use { it.readBytes() })
+            401, 403 -> throw TakSetupException("The TAK server did not accept that username and password.")
+            else -> throw TakSetupException("The TAK server's sign-in service answered $code.")
+        }
+
+        val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val csr = Csr.build(names + ("CN" to username), keys.public.encoded, keys.private)
+        val post = open("/Marti/api/tls/signClient/v2?clientUid=$clientUid&version=signalprobe")
+        post.requestMethod = "POST"; post.doOutput = true
+        post.setRequestProperty("Content-Type", "text/plain")
+        post.setRequestProperty("Accept", "application/json")
+        post.outputStream.use { it.write(Base64.getEncoder().encode(csr)) }
+        val body = when (val code = post.responseCode) {
+            200 -> JSONObject(post.inputStream.use { String(it.readBytes()) })
+            401, 403 -> throw TakSetupException("The TAK server did not accept that username and password.")
+            else -> throw TakSetupException("The TAK server could not issue a certificate (answer $code).")
+        }
+
+        val cf = CertificateFactory.getInstance("X.509")
+        fun cert(b64: String) = cf.generateCertificate(ByteArrayInputStream(Base64.getMimeDecoder().decode(b64))) as X509Certificate
+        val signed = cert(body.optString("signedCert").ifEmpty { throw TakSetupException("The TAK server sent no certificate.") })
+        val cas = body.keys().asSequence().filter { it.startsWith("ca") }.sorted().map { cert(body.getString(it)) }.toList()
+        val chain = listOf(signed) + cas
+
+        val pw = UUID.randomUUID().toString()
+        val ks = KeyStore.getInstance("PKCS12").apply { load(null, null); setKeyEntry("client", keys.private, pw.toCharArray(), chain.toTypedArray()) }
+        File(dir, "client.p12").outputStream().use { ks.store(it, pw.toCharArray()) }
+
+        // Keep the server's own certificate authority too, so the main connection trusts it.
+        var trustFile = c.trustFile; var trustPw = c.trustPassword
+        if (cas.isNotEmpty()) {
+            val ts = KeyStore.getInstance("PKCS12").apply {
+                if (trustFile != null) File(dir, trustFile).inputStream().use { load(it, trustPw?.toCharArray()) } else load(null, null)
+                cas.forEachIndexed { i, ca -> setCertificateEntry("enrolled-ca-$i", ca) }
+            }
+            trustPw = trustPw ?: UUID.randomUUID().toString()
+            trustFile = "trust.p12"
+            File(dir, trustFile).outputStream().use { ts.store(it, trustPw.toCharArray()) }
+        }
+        val done = c.copy(clientFile = "client.p12", clientPassword = pw, trustFile = trustFile, trustPassword = trustPw, account = username)
+        save(dir, done)
+        return done
+    }
+
+    /** The certificate name fields the server requires, e.g. O and OU, in the order it gives them. */
+    internal fun nameEntries(xml: ByteArray): List<Pair<String, String>> {
+        val nodes = secureXml().parse(ByteArrayInputStream(xml)).getElementsByTagNameNS("*", "nameEntry").let { ns ->
+            if (ns.length > 0) ns else secureXml().parse(ByteArrayInputStream(xml)).getElementsByTagName("nameEntry")
+        }
+        return (0 until nodes.length).map { i -> (nodes.item(i) as Element).let { it.getAttribute("name") to it.getAttribute("value") } }
+            .filter { it.first.isNotEmpty() && it.first.uppercase() != "CN" }
+    }
+}
+
+/** A PKCS#10 certificate request, written by hand because Android has no public API for one. */
+internal object Csr {
+    private val oids = mapOf("CN" to "2.5.4.3", "C" to "2.5.4.6", "L" to "2.5.4.7", "ST" to "2.5.4.8", "O" to "2.5.4.10", "OU" to "2.5.4.11")
+
+    fun build(names: List<Pair<String, String>>, publicKeyInfo: ByteArray, key: PrivateKey): ByteArray {
+        val subject = seq(names.filter { it.first.uppercase() in oids }.map { (k, v) ->
+            val value = if (k.uppercase() == "C") tlv(0x13, v.toByteArray()) else tlv(0x0C, v.toByteArray(Charsets.UTF_8))
+            tlv(0x31, seq(oid(oids.getValue(k.uppercase())), value))
+        })
+        val info = seq(tlv(0x02, byteArrayOf(0)), subject, publicKeyInfo, byteArrayOf(0xA0.toByte(), 0))
+        val sig = Signature.getInstance("SHA256withRSA").apply { initSign(key); update(info) }.sign()
+        val alg = seq(oid("1.2.840.113549.1.1.11"), byteArrayOf(0x05, 0))
+        return seq(info, alg, tlv(0x03, byteArrayOf(0) + sig))
+    }
+
+    private fun seq(vararg parts: ByteArray) = tlv(0x30, parts.fold(ByteArray(0)) { a, b -> a + b })
+    private fun seq(parts: List<ByteArray>) = seq(*parts.toTypedArray())
+
+    fun tlv(tag: Int, body: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(tag)
+        val n = body.size
+        when {
+            n < 0x80 -> out.write(n)
+            n < 0x100 -> { out.write(0x81); out.write(n) }
+            n < 0x10000 -> { out.write(0x82); out.write(n shr 8); out.write(n and 0xFF) }
+            else -> { out.write(0x83); out.write(n shr 16); out.write(n shr 8 and 0xFF); out.write(n and 0xFF) }
+        }
+        out.write(body)
+        return out.toByteArray()
+    }
+
+    private fun oid(dotted: String): ByteArray {
+        val p = dotted.split('.').map { it.toLong() }
+        val out = ByteArrayOutputStream()
+        out.write((p[0] * 40 + p[1]).toInt())
+        for (v in p.drop(2)) {
+            val groups = mutableListOf<Int>()
+            var x = v
+            do { groups += (x and 0x7F).toInt(); x = x shr 7 } while (x > 0)
+            groups.reversed().forEachIndexed { i, g -> out.write(if (i < groups.size - 1) g or 0x80 else g) }
+        }
+        return tlv(0x06, out.toByteArray())
+    }
+}

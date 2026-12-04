@@ -69,15 +69,8 @@ object GeoJsonExport {
             val loc = tick.optJSONObject("location")
             if (loc == null || loc.optLong("ageMs", 0) > 10_000) { skippedNoGps++; return@forEachLine }
             val lat = loc.getDouble("lat"); val lon = loc.getDouble("lon")
-            val subs = tick.optJSONArray("subs") ?: return@forEachLine
-            for (i in 0 until subs.length()) {
-                val sub = subs.getJSONObject(i)
-                val slot = sub.optInt("slot")
-                val home = MapStyle.homeNetwork(sub.optString("carrier", "SIM"), homePlmn[slot])
-                val carrier = simName(sub, home)
-                for (point in points(tick, sub, lat, lon, drive, home, subs.length() == 1)) {
-                    layers.getOrPut(slot to point.link) { LayerBuilder(slot, carrier, point.link) }.offer(point, lat, lon, minSpacingM)
-                }
+            for ((slot, carrier, point) in tickPoints(tick, drive, homePlmn)) {
+                layers.getOrPut(slot to point.link) { LayerBuilder(slot, carrier, point.link) }.offer(point, lat, lon, minSpacingM)
             }
         }
         // Each SIM's Cell layer, then its Satellite layer.
@@ -85,8 +78,26 @@ object GeoJsonExport {
         return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points) }, skippedNoGps)
     }
 
+    /**
+     * One second's map points (slot, layer carrier name, point), judged by the same rules as the
+     * exports. Used for exports and for the Live Feed. Empty without a recent GPS fix.
+     */
+    fun tickPoints(tick: JSONObject, drive: String, homePlmn: Map<Int, String>): List<Triple<Int, String, Point>> {
+        val loc = tick.optJSONObject("location") ?: return emptyList()
+        if (loc.optLong("ageMs", 0) > 10_000) return emptyList()
+        val lat = loc.getDouble("lat"); val lon = loc.getDouble("lon")
+        val subs = tick.optJSONArray("subs") ?: return emptyList()
+        return (0 until subs.length()).flatMap { i ->
+            val sub = subs.getJSONObject(i)
+            val slot = sub.optInt("slot")
+            val home = MapStyle.homeNetwork(sub.optString("carrier", "SIM"), homePlmn[slot])
+            val carrier = simName(sub, home)
+            points(tick, sub, lat, lon, drive, home, subs.length() == 1).map { Triple(slot, carrier, it) }
+        }
+    }
+
     /** Each SIM's home network code (MCC+MNC) from device.json, by slot. */
-    private fun homePlmns(runDir: File): Map<Int, String> = try {
+    internal fun homePlmns(runDir: File): Map<Int, String> = try {
         val sims = JSONObject(File(runDir, "device.json").readText()).optJSONArray("sims") ?: JSONArray()
         (0 until sims.length()).map { sims.getJSONObject(it) }.mapNotNull { s ->
             val mcc = s.optString("mcc"); val mnc = s.optString("mnc")

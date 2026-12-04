@@ -1,0 +1,133 @@
+package gov.oregon.odem.signalprobe
+
+import java.io.File
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import javax.net.ssl.SSLSocket
+
+/**
+ * One point on a TAK map, as a Cursor on Target (CoT) message. Drawn by ATAK as a colored spot
+ * (the same kind of point a user drops by hand), so no icon pack is needed on viewers' devices.
+ * Carries no driver, phone or vehicle identity (CONTEXT.md: Live Feed).
+ */
+data class CotPoint(
+    val uid: String,
+    val lat: Double,
+    val lon: Double,
+    val accuracyM: Double?,
+    /** "#RRGGBB" */
+    val colorHex: String,
+    /** The label next to the point on the map. */
+    val label: String,
+    /** The text in the point's details. */
+    val remarks: String,
+    val timeMs: Long,
+    val staleMs: Long,
+    val mission: String?,
+    /** Plain values for anyone reading the raw message; ATAK ignores elements it doesn't know. */
+    val extra: Map<String, String> = emptyMap(),
+) {
+    fun xml(): String {
+        val argb = (0xFF000000.toInt() or colorHex.removePrefix("#").toInt(16)).toString()
+        val ce = accuracyM?.let { "%.1f".format(Locale.US, it) } ?: "9999999.0"
+        return buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+            append("<event version=\"2.0\" uid=\"${esc(uid)}\" type=\"b-m-p-s-m\" how=\"h-e\"")
+            append(" time=\"${iso(timeMs)}\" start=\"${iso(timeMs)}\" stale=\"${iso(timeMs + staleMs)}\">")
+            append("<point lat=\"${"%.7f".format(Locale.US, lat)}\" lon=\"${"%.7f".format(Locale.US, lon)}\" hae=\"9999999.0\" ce=\"$ce\" le=\"9999999.0\"/>")
+            append("<detail>")
+            append("<contact callsign=\"${esc(label)}\"/>")
+            append("<color argb=\"$argb\"/>")
+            append("<usericon iconsetpath=\"COT_MAPPING_SPOTMAP/b-m-p-s-m/$argb\"/>")
+            append("<remarks>${esc(remarks)}</remarks>")
+            if (extra.isNotEmpty()) {
+                append("<__signalprobe")
+                extra.forEach { (k, v) -> append(" $k=\"${esc(v)}\"") }
+                append("/>")
+            }
+            mission?.let { append("<marti><dest mission=\"${esc(it)}\"/></marti>") }
+            append("</detail></event>")
+        }
+    }
+
+    companion object {
+        private val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        fun iso(ms: Long): String = synchronized(fmt) { fmt.format(Date(ms)) }
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\"", "&quot;").replace("'", "&apos;").replace("\n", "&#10;")
+    }
+}
+
+/** Sends CoT messages to the TAK server. Blocking: call from a background thread. */
+fun interface CotSender {
+    /** True when the message was handed to the server's connection. */
+    fun send(xml: String): Boolean
+}
+
+/**
+ * The connection to the TAK server: TLS with this phone's certificate on port 8089 (or plain TCP for
+ * lab servers). Connects when first needed and again after any failure. Anything the server sends
+ * back is read and ignored, so its messages can't back up the connection.
+ */
+class TakLink(private val dir: File, private val config: TakConfig) : CotSender {
+    private var socket: Socket? = null
+    private var out: OutputStream? = null
+    @Volatile var lastError: String? = null
+        private set
+
+    @Synchronized
+    override fun send(xml: String): Boolean {
+        repeat(2) { attempt ->
+            try {
+                val o = out ?: connect()
+                o.write(xml.toByteArray(Charsets.UTF_8)); o.flush()
+                lastError = null
+                return true
+            } catch (e: Exception) {
+                lastError = describe(e)
+                close()
+                if (attempt == 1) return false
+            }
+        }
+        return false
+    }
+
+    private fun connect(): OutputStream {
+        val s: Socket = if (config.protocol == "tcp") Socket() else TakSetup.sslContext(dir, config).socketFactory.createSocket()
+        s.connect(InetSocketAddress(config.host, config.port), 8_000)
+        s.soTimeout = 0
+        if (s is SSLSocket) {
+            s.startHandshake()
+            if (!TakSetup.serverNameOk(dir, config, config.host, s.session)) {
+                s.close(); throw TakSetupException("The server's certificate doesn't match ${config.host}.")
+            }
+        }
+        Thread({
+            try { val buf = ByteArray(8192); val inp = s.getInputStream(); while (inp.read(buf) >= 0) Unit } catch (_: Exception) {}
+            // The server closed the connection: forget it, so the next message reconnects.
+            synchronized(this) { if (socket === s) { socket = null; out = null } }
+        }, "tak-drain").apply { isDaemon = true }.start()
+        socket = s
+        return s.getOutputStream().also { out = it }
+    }
+
+    @Synchronized
+    fun close() {
+        try { socket?.close() } catch (_: Exception) {}
+        socket = null; out = null
+    }
+
+    private fun describe(e: Exception): String = when {
+        e is TakSetupException -> e.message ?: "setup problem"
+        e is java.net.UnknownHostException -> "no internet or server not found"
+        e is java.net.SocketTimeoutException -> "server did not answer"
+        e is java.net.ConnectException -> "server refused the connection"
+        e is javax.net.ssl.SSLException -> "secure connection failed (certificate not accepted?)"
+        else -> e.javaClass.simpleName
+    }
+}
