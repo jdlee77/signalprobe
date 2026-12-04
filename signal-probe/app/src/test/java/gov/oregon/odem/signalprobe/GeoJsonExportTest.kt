@@ -81,6 +81,27 @@ class GeoJsonExportTest {
         assertEquals("-101 dBm AT&T (roaming)", p.getString("title"))
     }
 
+    /** First real drive: the SIM was named "T-Satellite" and the old app called every reading satellite. */
+    @Test fun aSimNamedTSatelliteOnOrdinaryTowersStaysInTheCellLayer() {
+        val run = tmp.newFolder("20261203-145018")
+        val sim = { st: Int, rsrp: Int, op: String, active: Boolean ->
+            sub(0, "T-Satellite", st, rsrp, operator = op).replace("\"carrierSatelliteSignalLevel\":null",
+                "\"carrierSatelliteSignalLevel\":5,\"carrierSatelliteActive\":$active,\"androidFlag\":false,\"registrationFlag\":false,\"networkName\":\"$op\"") }
+        java.io.File(run, "ticks.jsonl").writeText(listOf(
+            tick(0, 100.0, sim(0, -87, "T-Mobile", false)),
+            tick(1, 100.0, sim(0, -88, "T-Satellite", false)),     // name only: not satellite
+            tick(2, 100.0, sim(0, -115, "T-Satellite", true)),     // Android 17 report on LTE: satellite
+        ).joinToString("\n"))
+
+        val r = GeoJsonExport.export(run, tmp.newFolder("out"))
+        assertEquals(listOf("SignalProbe-20261203-145018-SIM1-T-Satellite-Cell.geojson",
+            "SignalProbe-20261203-145018-SIM1-T-Satellite-Satellite.geojson"), r.files.map { it.name })
+        assertEquals(listOf("Terrestrial", "Terrestrial", "Terrestrial"), props(r.files[0]).map { it.getString("linkType") })
+        val sat = props(r.files[1]).single()
+        assertEquals("Android 17 satellite report", sat.getString("satelliteDetectedBy"))
+        assertTrue(sat.isNull("satelliteLevel"))   // level 5 is not on Android's 0-4 scale
+    }
+
     @Test fun satelliteGetsItsOwnLayerAndTheCellLayerSaysNoService() {
         val run = tmp.newFolder("20261203-190000")
         val onSat = sub(0, "T-Mobile", 0, -80, operator = "T-Mobile SpaceX", satLevel = 3, onSatellite = true)
@@ -105,6 +126,7 @@ class GeoJsonExportTest {
         assertEquals("Satellite", sat.getString("linkType"))
         assertEquals("SIM 1 T-Mobile · Satellite", sat.getString("layer"))
         assertEquals(3, sat.getInt("satelliteLevel"))
+        assertEquals("Android flag", sat.getString("satelliteDetectedBy"))
         assertEquals("T-Mobile SpaceX", sat.getString("carrier"))
         assertEquals(-80, sat.getInt("lteRsrp"))
         assertEquals(1.38, sat.getDouble("marker-size"), 1e-9)

@@ -249,7 +249,7 @@ class ProbeService : Service() {
             return o
         }
 
-        /** Checks this SIM three ways for a satellite connection; see Satellite.kt. */
+        /** Checks this SIM for a satellite connection; see Satellite.kt for the rules. */
         fun satellite(): Pair<Satellite.Verdict, JSONObject> {
             val ss = try { tm.serviceState } catch (t: Throwable) { null }
             var androidFlag: Boolean? = null
@@ -258,8 +258,10 @@ class ProbeService : Service() {
                 androidFlag = try { ss.isUsingNonTerrestrialNetwork } catch (t: Throwable) { null }
                 regFlag = try { ss.networkRegistrationInfoList.any { it.isNonTerrestrialNetwork } } catch (t: Throwable) { null }
             }
-            val name = Satellite.nameMatch(ss?.operatorAlphaLong, ss?.operatorAlphaShort, carrier)
-                ?: satDisplayName?.takeIf { it.isNotBlank() && it == ss?.operatorAlphaLong }
+            val name = Satellite.nameMatch(ss?.operatorAlphaLong, ss?.operatorAlphaShort)
+            val onFiveG = try {
+                tm.signalStrength?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthNr } == true
+            } catch (t: Throwable) { false }
             val w = ntn
             val checks = JSONObject()
                 .put("carrierSatelliteActive", w?.modeActive ?: JSONObject.NULL)
@@ -272,7 +274,8 @@ class ProbeService : Service() {
                 .put("networkName", ss?.operatorAlphaLong ?: JSONObject.NULL)
                 .put("plmn", ss?.operatorNumeric ?: JSONObject.NULL)
                 .put("nameMatch", name ?: JSONObject.NULL)
-            return Satellite.decide(w?.modeActive, androidFlag, regFlag, name) to checks
+                .put("onFiveG", onFiveG)
+            return Satellite.decide(w?.modeActive, androidFlag, regFlag, ss?.operatorAlphaLong, onFiveG) to checks
         }
 
         /** The SIM's block in the live readout. */
@@ -287,7 +290,7 @@ class ProbeService : Service() {
             val w = ntn
             val satLine = when {
                 verdict.connected -> "Satellite: CONNECTED (${verdict.detectedBy})" +
-                    (w?.signalLevel?.let { ", signal ${NtnWatcher.levelName(it)}" } ?: "")
+                    (Satellite.validLevel(w?.signalLevel)?.let { ", signal ${NtnWatcher.levelName(it)}" } ?: "")
                 w?.eligible == true -> "Satellite: available here (no towers), not connected"
                 w != null -> "Satellite: not connected" + (satDisplayName?.let { " · carrier calls it \"$it\"" } ?: "")
                 Build.VERSION.SDK_INT >= 37 -> "Satellite: not connected (Android 17 satellite reports failed: $ntnError)"

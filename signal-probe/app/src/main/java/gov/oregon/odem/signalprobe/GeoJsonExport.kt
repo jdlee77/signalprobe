@@ -122,7 +122,8 @@ object GeoJsonExport {
             }
         }
         val satObj = sub.optJSONObject("satellite")
-        val satellite = satObj?.optBoolean("connected", false) == true || service?.optBoolean("nonTerrestrial", false) == true
+        val verdict = satelliteVerdict(sub, service, nr != null)
+        val satellite = verdict.connected
         val operator = service?.optString("operator").orEmpty().let { if (it == "null") "" else it }
         val roaming = service?.optBoolean("roaming", false) == true
 
@@ -149,12 +150,12 @@ object GeoJsonExport {
 
         if (satellite) {
             val checks = satObj?.optJSONObject("checks")
-            val level = checks?.let { if (it.isNull("carrierSatelliteSignalLevel")) null else it.optInt("carrierSatelliteSignalLevel") }
+            val level = Satellite.validLevel(checks?.let { if (it.isNull("carrierSatelliteSignalLevel")) null else it.optInt("carrierSatelliteSignalLevel") })
             val satSym = MapStyle.satellite(level)
             val satName = operator.ifEmpty { "Satellite" }
             val p = base(tick, sub, drive, LinkType.SATELLITE, satName, "Satellite", satSym, home)
                 .put("serviceStatus", ServiceStatus.IN_SERVICE.label)
-                .put("satelliteDetectedBy", satObj?.optString("detectedBy")?.takeIf { it.isNotEmpty() && it != "null" } ?: "Android flag")
+                .put("satelliteDetectedBy", verdict.detectedBy ?: JSONObject.NULL)
                 .put("satelliteLevel", level ?: JSONObject.NULL)
                 .put("satelliteSignal", level?.let { NtnWatcher.levelName(it) } ?: JSONObject.NULL)
             signalValues(p, sub, lte, nr)
@@ -162,6 +163,25 @@ object GeoJsonExport {
             out += Point(feature(lat, lon, p), satSym, LinkType.SATELLITE)
         }
         return out
+    }
+
+    /**
+     * Re-judges satellite from the checks the recording kept, with today's rules (Satellite.decide), so
+     * drives recorded by older versions export correctly too. The recorded verdict is not trusted.
+     */
+    private fun satelliteVerdict(sub: JSONObject, service: JSONObject?, hasNr: Boolean): Satellite.Verdict {
+        val checks = sub.optJSONObject("satellite")?.optJSONObject("checks")
+        fun flag(o: JSONObject?, key: String): Boolean? = if (o == null || !o.has(key) || o.isNull(key)) null else o.optBoolean(key)
+        val display = sub.optJSONObject("display")
+        val onFiveG = hasNr || display?.optInt("networkType") == 20 || display?.optInt("override") in listOf(3, 5)
+        return Satellite.decide(
+            carrierSatelliteActive = flag(checks, "carrierSatelliteActive"),
+            androidFlag = flag(checks, "androidFlag") ?: flag(service, "nonTerrestrial"),
+            registrationFlag = flag(checks, "registrationFlag"),
+            networkName = checks?.optString("networkName")?.takeIf { it.isNotEmpty() && it != "null" }
+                ?: service?.optString("operator")?.takeIf { it.isNotEmpty() && it != "null" },
+            onFiveG = onFiveG,
+        )
     }
 
     private fun base(tick: JSONObject, sub: JSONObject, drive: String, link: LinkType, carrier: String,

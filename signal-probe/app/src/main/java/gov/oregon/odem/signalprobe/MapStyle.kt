@@ -118,7 +118,7 @@ object MapStyle {
 
     /** A satellite Reading: a dark blue ring around the SIM's dot, thicker when the satellite signal is stronger. */
     fun satellite(level: Int?): Symbol {
-        val lv = level?.coerceIn(0, 4)
+        val lv = Satellite.validLevel(level)
         return Symbol(
             icon = Icon(Shape.RING, SATELLITE_HEX, ringLevel = lv),
             scale = 1.6,
