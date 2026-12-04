@@ -43,6 +43,14 @@ This builds the rules with Gradle, then writes `viewer/dist/DriveViewer.html` wi
 node viewer/test/smoke.mjs
 ```
 
-This opens the built page in a headless browser with a made-up two-SIM drive. It checks the layers, the dead zone, a moment's details, stepping with the arrow keys, and all three exports. Screenshots go to `viewer/test/out/`.
+This opens the built page in a headless browser with a made-up two-SIM drive. It checks the layers, the dead zone, clicking a map point, a moment's details, stepping with the arrow keys, and all three exports. Screenshots go to `viewer/test/out/`.
+
+```bash
+node viewer/test/perf.mjs
+```
+
+This is the speed check. It opens a made-up 10-hour, two-SIM drive (about 25,000 map points), the longest drive the viewer must handle smoothly, then zooms, pans and uses the timeline. It reports how long the page was frozen at each step. Add a number of hours to try another length (`node viewer/test/perf.mjs 2`). Set `PERF_LIMIT_MS=250` to make it fail when any step freezes longer than that.
+
+Map points are painted on one canvas (`src/pointlayer.js`) rather than as one picture per point. The symbols are the same PNGs the KMZ and TAK exports use. The old way froze for minutes on a 10-hour drive.
 
 To check that the viewer and the app agree on a real drive, see "The coverage rules" in `signal-probe/README.md`.

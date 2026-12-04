@@ -30,6 +30,7 @@ const parts = {
   'vendor/leaflet/leaflet.js': safeJs(read('vendor/leaflet/leaflet.js')),
   rules: safeJs(readFileSync(rulesJs, 'utf8')),
   'src/library.js': safeJs(read('src/library.js')),
+  'src/pointlayer.js': safeJs(read('src/pointlayer.js')),
   'src/viewer.js': safeJs(read('src/viewer.js')),
 };
 

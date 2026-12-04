@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { zip } from './zip.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -48,24 +49,6 @@ function makeDrive() {
   };
 }
 
-// A stored (uncompressed) ZIP, enough for the test.
-function zip(files) {
-  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c >>> 0; });
-  const crc = (b) => { let c = -1; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
-  const parts = [], central = []; let off = 0;
-  const u16 = (v) => Buffer.from([v & 255, v >> 8 & 255]);
-  const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
-  for (const [name, text] of Object.entries(files)) {
-    const data = Buffer.from(text), n = Buffer.from(name);
-    const head = Buffer.concat([u16(20), u16(0), u16(0), u16(0), u16(0x21), u32(crc(data)), u32(data.length), u32(data.length), u16(n.length), u16(0)]);
-    const local = Buffer.concat([u32(0x04034b50), head, n, data]);
-    central.push(Buffer.concat([u32(0x02014b50), u16(20), head, u16(0), u16(0), u16(0), u32(0), u32(off), n]));
-    parts.push(local); off += local.length;
-  }
-  const cd = Buffer.concat(central);
-  return Buffer.concat([...parts, cd, u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length), u32(cd.length), u32(off), u16(0)]);
-}
-
 const failures = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures.push(what); };
 
@@ -90,12 +73,27 @@ await page.waitForSelector('.leaflet-tile-loaded', { timeout: 20000 }).catch(() 
 const tiles = await page.$$eval('.leaflet-tile-loaded', (t) => t.map((x) => x.src));
 check(tiles.length > 0 && tiles.every((u) => u.startsWith('https://basemap.nationalmap.gov/')), `USGS map tiles load (${tiles.length})`);
 check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite']), 'one map layer per SIM and link type: ' + layers.join(', '));
-check((await page.$$('.leaflet-marker-icon')).length > 50, 'map points drawn');
+const counts = await page.$$eval('.leaflet-control-layers-overlays .count', (c) => c.map((x) => Number(x.textContent)));
+// Map points are painted on one canvas: find a painted spot, then click it.
+const spot = await page.evaluate(() => {
+  const c = document.querySelector('#map canvas'), r = c.getBoundingClientRect();
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let painted = 0, at = null;
+  for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
+    if (d[(y * c.width + x) * 4 + 3] > 200) { painted++; if (!at && y > c.height * 0.4) at = { x: r.left + x * r.width / c.width, y: r.top + y * r.height / c.height }; }
+  }
+  return { painted, at };
+});
+check(counts.reduce((a, b) => a + b, 0) > 50 && spot.painted > 500, `map points drawn (${counts.join(' + ')} points)`);
 
 const problems = await page.$$eval('.problem', (b) => b.map((x) => x.innerText.replace(/\n/g, ' | ')));
 check(problems.length === 1 && /SIM 1 T-Mobile/.test(problems[0]) && /3 min/.test(problems[0]) && /satellite/.test(problems[0]), 'dead zone found: ' + problems.join('; '));
 await page.screenshot({ path: join(out, 'drive.png') });
 
+await page.mouse.click(spot.at.x, spot.at.y);
+await page.waitForSelector('#second:not([hidden]) .card', { timeout: 5000 }).catch(() => {});
+check(/second \d+ of 600/.test(await page.textContent('#second')), 'clicking a map point opens that moment');
+await page.click('.tab[data-tab=drive]');
 await page.click('.problem');
 await page.waitForSelector('#second:not([hidden]) .card');
 const cards = await page.$$eval('#second .card-title', (c) => c.map((x) => x.textContent));

@@ -16,7 +16,12 @@ fun JsonObject?.obj(key: String): JsonObject? = this?.get(key) as? JsonObject
 fun JsonObject?.arr(key: String): JsonArray? = this?.get(key) as? JsonArray
 private fun JsonObject?.prim(key: String): JsonPrimitive? = (this?.get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }
 fun JsonObject?.str(key: String): String? = prim(key)?.content
-fun JsonObject?.long(key: String): Long? = prim(key)?.content?.let { it.toLongOrNull() ?: it.toDoubleOrNull()?.toLong() }
+// Recorded whole numbers (times, ages, dBm) fit a Double exactly, and reading them as a Double first
+// is far faster in a browser, where Kotlin's Long is slow to parse. Bigger values take the exact path.
+fun JsonObject?.long(key: String): Long? = prim(key)?.content?.let { s ->
+    val d = s.toDoubleOrNull()
+    if (d != null && d == floor(d) && d > -9.0e15 && d < 9.0e15) d.toLong() else s.toLongOrNull() ?: d?.toLong()
+}
 fun JsonObject?.int(key: String): Int? = long(key)?.toInt()
 fun JsonObject?.double(key: String): Double? = prim(key)?.content?.toDoubleOrNull()
 fun JsonObject?.bool(key: String): Boolean? = when (prim(key)?.content?.lowercase()) { "true" -> true; "false" -> false; else -> null }

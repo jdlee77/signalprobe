@@ -151,11 +151,10 @@
 
   // ---------------------------------------------------------------- Map
 
-  let map, layerControl, mapLayers = [], cursor, track, resizeSymbols, baseMaps;
+  let map, layerControl, mapLayers = [], cursor, track, baseMaps;
 
   /** Symbol size in pixels for a Strong SIM 1 dot at the current zoom. */
-  function symbolBase() {
-    const z = map.getZoom();
+  function symbolBase(z = map.getZoom()) {
     return z >= 17 ? 22 : z >= 15 ? 16 : z >= 13 ? 11 : 8;
   }
 
@@ -185,39 +184,40 @@
     track = L.polyline(path, { color: '#5b6472', weight: 2, opacity: 0.45, interactive: false }).addTo(map);
     layerControl.addOverlay(track, 'Route');
 
-    const iconCache = new Map();
-    const iconFor = (name, scale) => {
-      const px = Math.round(symbolBase() * scale);
-      const key = name + '@' + px;
-      if (!iconCache.has(key)) {
-        iconCache.set(key, L.icon({ iconUrl: 'data:image/png;base64,' + m.icons[name], iconSize: [px, px], iconAnchor: [px / 2, px / 2] }));
-      }
-      return iconCache.get(key);
-    };
-    const markers = [];
-    // Cell layers first, then satellite rings on top, as in the exports.
-    const ordered = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : a.link === 'Cell' ? -1 : 1));
-    for (const layer of ordered) {
-      const group = L.layerGroup();
-      for (const f of layer.features) {
-        const [lon, lat] = f.geometry.coordinates;
-        const p = f.properties;
-        // SIM 1's dot sits on SIM 2's larger diamond; satellite rings (hollow) go on top of both.
-        const z = layer.link === 'Satellite' ? 2000 : layer.slot === 0 ? 1000 : 0;
-        const mk = L.marker([lat, lon], { icon: iconFor(f.icon, f.scale), title: p.title, keyboard: false, riseOnHover: true, zIndexOffset: z });
-        markers.push([mk, f.icon, f.scale]);
-        mk.on('click', () => { const i = m.byTime.get(p.time); if (i != null) select(i, { pan: false }); });
-        group.addLayer(mk);
-      }
-      group.addTo(map);
-      mapLayers.push(group);
-      layerControl.addOverlay(group, `${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
+    // All points are painted on one canvas (pointlayer.js): one picture per point was too slow
+    // for long drives. Same symbols as the exports, and each Map Layer still switches on and off.
+    const images = {};
+    for (const [name, b64] of Object.entries(m.icons)) {
+      const img = new Image();
+      img.onload = () => points && points._redraw();
+      img.src = 'data:image/png;base64,' + b64;
+      images[name] = img;
+    }
+    // Drawing order, bottom first: SIM 2's larger diamonds, then SIM 1's dots, then satellite rings
+    // (hollow) on top of both.
+    const rank = (l) => (l.link === 'Satellite' ? 2 : l.slot === 0 ? 1 : 0);
+    const ordered = [...m.layers.layers].sort((a, b) => rank(a) - rank(b) || a.slot - b.slot);
+    const points = new PointLayer(ordered.map((layer) => ({
+      points: layer.features.map((f) => ({
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        icon: f.icon, scale: f.scale, title: f.properties.title, data: f.properties.time,
+      })),
+    })), {
+      images,
+      // Symbols grow as you zoom in, so a zoomed-out drive doesn't turn into a solid smear.
+      sizeAt: symbolBase,
+      onClick: (time) => { const i = m.byTime.get(time); if (i != null) select(i, { pan: false }); },
+    });
+    points.addTo(map);
+    mapLayers.push(points);
+    // The layer list keeps its export order (cell layers, then satellite).
+    const listed = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : a.link === 'Cell' ? -1 : 1));
+    for (const layer of listed) {
+      const toggle = points.toggleFor(ordered.indexOf(layer)).addTo(map);
+      mapLayers.push(toggle);
+      layerControl.addOverlay(toggle, `${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
     }
     mapLayers.push(track);
-    // Symbols grow as you zoom in, so a zoomed-out drive doesn't turn into a solid smear.
-    if (resizeSymbols) map.off('zoomend', resizeSymbols);
-    resizeSymbols = () => { for (const [mk, name, scale] of markers) mk.setIcon(iconFor(name, scale)); };
-    map.on('zoomend', resizeSymbols);
     cursor = L.circleMarker([0, 0], { pane: 'cursor', radius: 13, color: '#111', weight: 3, fill: false, opacity: 0 }).addTo(map);
     mapLayers.push(cursor);
     if (path.length) map.fitBounds(L.latLngBounds(path).pad(0.05));
