@@ -81,6 +81,15 @@ Each milestone ends with something you can hold in your hand and test. You don't
 
 **Checkpoint:** do a Drive in airplane mode, turn airplane mode off, and watch the "waiting to upload" count drop to zero. The points appear in ArcGIS Online.
 
+### M5b — Live Feed to TAK
+
+- **Connect to TAK** screen: import the connection package the TAK admin sends (one account per phone), then **Send test point** to prove it works.
+- During a Drive, one **Live Update** per SIM at the interval the driver picks at Start (Off, 15 s, 30 s, 1 min, 5 min; default 30 s), sent at once when Service Status or Link Type changes. After a dead zone, one **Catch-up Update** instead of a replay.
+- Updates go to one open "Drive Test" mission that anyone on the TAK server can join, with no driver, phone or vehicle identity. Live points fade after 24 hours; at Stop, the Drive's full TAK package is posted to the mission (queued if there's no signal).
+- Drivers don't need ATAK. See `docs/adr/0004-live-feed-direct-to-tak-server.md`.
+
+**Checkpoint:** drive through a dead zone with the Live Feed on and watch coverage appear in the mission on another ATAK device, followed by one catch-up update.
+
 ### M6 — ArcGIS configuration (setup, not code)
 
 - **Readings** layer (points), **Drives** table, **Vehicles** table, all shared only to the internal group.
@@ -133,3 +142,4 @@ Phase 1 is done when all three pass the "what done means" list at the top.
 - Phone list (blocks M1)
 - Whether ODEM phones are under device management (affects distribution after Phase 1)
 - GitHub home (needed before M2 so nothing is lost)
+- TAK server admin: open "Drive Test" mission, one account and connection package per drive phone, optional automatic mission for chosen groups, about 1 MB per hour per phone allowed (needed before M5b)

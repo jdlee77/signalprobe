@@ -69,7 +69,7 @@ Tap **the drive under Recordings → Export: TAK / Google Earth map (KMZ)**. You
 Tap **the drive under Recordings → Export: TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every map layer's KMZ plus a TAK manifest.
 
 - **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu. Each layer shows up separately in the Overlay Manager.
-- **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server (e.g. ORTAK).
+- **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server.
 - Exporting the same drive again gives the package the same ID, so TAK replaces the old copy instead of adding a duplicate.
 
 ## Recordings

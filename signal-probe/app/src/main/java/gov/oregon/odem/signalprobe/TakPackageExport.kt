@@ -9,7 +9,7 @@ import java.util.zip.ZipOutputStream
  * A TAK data package (ATAK calls it a "Data Package"; older docs say "Mission Package"): one .zip
  * holding every Map Layer's KMZ (each SIM's Cell layer, plus its Satellite layer if it used satellite)
  * plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one
- * step and can be sent to other TAK users or posted to a TAK server (e.g. ORTAK) from ATAK's
+ * step and can be sent to other TAK users or posted to a TAK server from ATAK's
  * Data Packages tool.
  *
  * Layout inside the zip:
