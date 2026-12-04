@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var pendingName: String? = null
     /** Live Feed interval chosen at Start (0 = off). */
     private var pendingLive = 0
+    private var pendingPlacement: String? = null
     private var shownRunning: Boolean? = null
 
     private val needed = buildList {
@@ -299,9 +300,15 @@ class MainActivity : Activity() {
 
     // ---------- Recording ----------
 
-    /** Optional name first, then permissions, then recording. */
+    /** Optional name and the phone's placement first, then permissions, then recording. */
     private fun askNameThenStart() {
         val field = nameField(null)
+        // Placement is required (CONTEXT.md: Phone Placement). The last one used is picked already.
+        val placements = PhonePlacement.entries
+        val placementGroup = RadioGroup(this).apply {
+            placements.forEachIndexed { i, p -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = p.label }) }
+            PhonePlacement.of(prefs.getString("placement", null))?.let { check(it.ordinal + 1) }
+        }
         val tak = TakSetup.load(takDir)?.takeIf { it.ready }
         val choices = LiveFeed.INTERVALS_S
         val liveGroup = RadioGroup(this).apply {
@@ -320,28 +327,37 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field)
+            addView(sectionLabel("WHERE IS THE PHONE?"), spaced(20))
+            addView(placementGroup, spaced(4))
             addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(liveHint, spaced(4))
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Name this drive")
-            .setMessage("Optional. You can rename it later.")
-            .setView(padded(body))
-            .setPositiveButton("Start recording") { _, _ ->
-                pendingName = field.text.toString().trim().ifEmpty { null }
-                pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
-                if (tak != null) prefs.edit().putInt("liveInterval", pendingLive).apply()
-                start()
-            }
+            .setMessage("The name is optional; you can rename it later.")
+            .setView(ScrollView(this).apply { addView(padded(body)) })
+            .setPositiveButton("Start recording", null)
             .setNegativeButton("Cancel", null)
             .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val picked = placements.getOrNull(placementGroup.checkedRadioButtonId - 1)
+            if (picked == null) { toast("Choose where the phone is before starting."); return@setOnClickListener }
+            pendingName = field.text.toString().trim().ifEmpty { null }
+            pendingPlacement = picked.label
+            pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
+            prefs.edit().putString("placement", picked.label).apply {
+                if (tak != null) putInt("liveInterval", pendingLive)
+            }.apply()
+            dialog.dismiss()
+            start()
+        }
     }
 
     private fun start() {
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
-        ProbeService.start(this, pendingName, pendingLive)
+        ProbeService.start(this, pendingName, pendingLive, pendingPlacement)
         shownRunning = null
         ui.postDelayed({ refreshRecordings() }, 1500)
     }

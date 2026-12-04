@@ -46,6 +46,7 @@
 <main class="layout">
   <aside class="drives">
     <input id="drive-search" type="search" placeholder="Find a drive" aria-label="Find a drive">
+    <label class="list-filter"><input type="checkbox" id="hide-excluded"> Hide excluded drives <span id="hidden-count" class="muted"></span></label>
     <div id="drive-list" role="list"></div>
     <p id="library-empty" class="muted">No drives open yet.</p>
   </aside>
@@ -93,10 +94,11 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script>/*INLINE:vendor/leaflet/leaflet.js*/</script>
-<script>/*INLINE:rules*/</script>
+<script id="rules-js">/*INLINE:rules*/</script>
 <script>const Rules = globalThis['signal-probe:rules'].gov.oregon.odem.signalprobe;</script>
 <script>/*INLINE:src/library.js*/</script>
 <script>/*INLINE:src/pointlayer.js*/</script>
+<script>/*INLINE:src/quality.js*/</script>
 <script>/*INLINE:src/viewer.js*/</script>
 </body>
 </html>

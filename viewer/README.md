@@ -20,6 +20,8 @@ For the drive you picked:
   Hatched areas mean nothing was recorded. Drag across the timeline to zoom in and double-click to zoom out. Click a moment to see it. The arrow keys step one second, or ten with Shift.
 - **Drive** tab: a summary, the **dead zones** (each stretch where a SIM had no tower service; click one to jump to it), and **exports**.
 - **This moment** tab: everything recorded at the selected second. This covers each SIM's status, strength, network, which report the numbers came from and how old they were, and satellite details, plus position, speed and the data check. It also lists every exported value and the raw recorded line.
+- **Quality**: each drive is checked in the background for Quality Flags (Poor GPS, GPS jumps, Stale readings, Pocket/bag placement, Short drive), using the shared rules' `QualityCheck`. Flags show as badges in the drive list and on the Drive tab, where "Show the first one" jumps to it. Results are kept in the browser, so each drive is checked once. Flags only warn.
+- **Excluding a drive**: a drive test lead can exclude a drive (with a reason, details and their name) or include it again. The decision is saved as `<drive>.review.json` beside the drive's file, so everyone sees it once OneDrive syncs (`docs/adr/0006`). This needs the library opened with "Open Drive Library folder" in Edge or Chrome and edit rights on the folder. Excluded drives are hidden from the list unless "Hide excluded drives" is unchecked.
 - **More map room**: the buttons at the top left and top right close the drive list and the details panel. Drag the bar above the timeline to make it taller or shorter; double-click it to hide or show the timeline.
 - **Settings** (gear, top right): color theme (Match Windows, Light, Dark or High contrast) and which panels show. Coverage colors never change with the theme, so they always match the exports. Choices are kept in the browser for the next visit.
 
@@ -46,6 +48,12 @@ node viewer/test/smoke.mjs
 ```
 
 This opens the built page in a headless browser with a made-up two-SIM drive. It checks the layers, the dead zone, clicking a map point, a moment's details, stepping with the arrow keys, and all three exports. Screenshots go to `viewer/test/out/`.
+
+```bash
+node viewer/test/review.mjs
+```
+
+This checks quality control with a made-up two-drive library: the flags, excluding a drive, the saved note, a second visit seeing it, and including it again. It serves the page over http, because the browser's private file storage it uses as the library needs that.
 
 ```bash
 node viewer/test/perf.mjs

@@ -17,7 +17,7 @@ It is not the real app: no map on screen and no ArcGIS. It records, and exports 
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.9.0.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.10.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -34,7 +34,7 @@ One loop of 30–60 minutes per phone:
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters"). Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
+When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters") and must choose where the phone is: **Dash mount**, **Seat/console**, **Pocket/bag** or **External antenna** (the last choice is picked already next time). The placement is saved in `meta.json`; the Drive Test Viewer flags Pocket/bag drives. Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
 ## How the map points look (every export)
 

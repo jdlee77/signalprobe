@@ -1,5 +1,9 @@
 // Reading the Drive Library: a folder of raw drive ZIPs ("Share raw data" from Signal Probe), or
 // unzipped drive folders. Nothing is copied or kept: files are read only when a drive is opened.
+//
+// A drive's review (Excluded Drive, docs/adr/0006) is a small note beside its file:
+// "<zip name>.review.json", or "review.json" inside an unzipped drive folder. The viewer writes it
+// only when the folder was opened with "Open Drive Library folder" and the person allows editing.
 'use strict';
 
 const Library = (() => {
@@ -63,16 +67,16 @@ const Library = (() => {
       const e = find(base);
       return e ? new TextDecoder().decode(await readZipEntry(file, e)) : null;
     };
-    return makeDrive(path, file.name, ticks.usize, file.lastModified, read);
+    return makeDrive(path, file.name, ticks.usize, file.size, file.lastModified, read);
   }
 
   // A drive from an unzipped folder holding ticks.jsonl.
   async function driveFromFolder(files, path, folderName) {
     const read = async (base) => (files[base] ? await files[base].text() : null);
-    return makeDrive(path, folderName, files['ticks.jsonl'].size, files['ticks.jsonl'].lastModified, read);
+    return makeDrive(path, folderName, files['ticks.jsonl'].size, files['ticks.jsonl'].size, files['ticks.jsonl'].lastModified, read);
   }
 
-  async function makeDrive(path, fileName, ticksBytes, modified, read) {
+  async function makeDrive(path, fileName, ticksBytes, size, modified, read) {
     let meta = null;
     try { meta = JSON.parse((await read('meta.json')) || 'null'); } catch (_) { /* older drives have none */ }
     const runName = Rules.runNameIn(fileName) || Rules.runNameIn(path) || fileName.replace(/\.zip$/i, '');
@@ -89,8 +93,11 @@ const Library = (() => {
       started: Rules.startedText(runName),
       seconds,
       estimated: !(meta && meta.durationSec),
+      size,
       modified,
       read,
+      review: null,   // the drive's review note, if there is one
+      place: null,    // where its note can be written: { dir, noteName, root }, or null (read-only)
     };
   }
 
@@ -104,16 +111,21 @@ const Library = (() => {
         if (entry.kind === 'file') files[entry.name] = entry;
         else if (depth < 4 && !entry.name.startsWith('.')) subdirs.push(entry);
       }
+      const notes = await readNotes(Object.entries(files).filter(([n]) => isNote(n)), async (h) => h.getFile());
       if (files['ticks.jsonl']) {
         const got = {};
         for (const n of ['ticks.jsonl', 'meta.json', 'device.json']) if (files[n]) got[n] = await files[n].getFile();
         const d = await driveFromFolder(got, path, handle.name);
-        if (d) drives.push(d);
+        if (d) { attachNote(d, notes, FOLDER_NOTE); d.place = { dir: handle, noteName: FOLDER_NOTE, root: dir }; drives.push(d); }
       }
       for (const [name, h] of Object.entries(files)) {
         if (!/\.zip$/i.test(name)) continue;
         const d = await driveFromZip(await h.getFile(), path + '/' + name);
-        if (d) { drives.push(d); onProgress && onProgress(drives.length); }
+        if (d) {
+          attachNote(d, notes, noteNameFor(name));
+          d.place = { dir: handle, noteName: d.review && d.review.__file || noteNameFor(name), root: dir };
+          drives.push(d); onProgress && onProgress(drives.length);
+        }
       }
       for (const s of subdirs) await walk(s, path + '/' + s.name, depth + 1);
     }
@@ -125,11 +137,16 @@ const Library = (() => {
   async function fromFiles(fileList, onProgress) {
     const drives = [];
     const folders = new Map();
+    const notesByDir = new Map();   // notes can be read from a folder picked this way, not written
     for (const f of fileList) {
       const path = f.webkitRelativePath || f.name;
       if (/\.zip$/i.test(f.name)) {
         const d = await driveFromZip(f, path);
         if (d) { drives.push(d); onProgress && onProgress(drives.length); }
+      } else if (isNote(f.name)) {
+        const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+        if (!notesByDir.has(dir)) notesByDir.set(dir, []);
+        notesByDir.get(dir).push([f.name, f]);
       } else if (['ticks.jsonl', 'meta.json', 'device.json'].includes(f.name) && path.includes('/')) {
         const dir = path.slice(0, path.lastIndexOf('/'));
         if (!folders.has(dir)) folders.set(dir, {});
@@ -140,7 +157,54 @@ const Library = (() => {
       if (!files['ticks.jsonl']) continue;
       drives.push(await driveFromFolder(files, dir, dir.split('/').pop()));
     }
+    for (const d of drives) {
+      const inFolder = d.path.includes('/') && !/\.zip$/i.test(d.path);
+      const dir = inFolder ? d.path : d.path.includes('/') ? d.path.slice(0, d.path.lastIndexOf('/')) : '';
+      const entries = notesByDir.get(dir);
+      if (entries) attachNote(d, await readNotes(entries, async (f) => f), inFolder ? FOLDER_NOTE : noteNameFor(d.fileName));
+    }
     return drives;
+  }
+
+  // ---- Review notes ----
+
+  const NOTE_SUFFIX = '.review.json';
+  const FOLDER_NOTE = 'review.json';
+  const isNote = (name) => name.endsWith(NOTE_SUFFIX) || name === FOLDER_NOTE;
+  const noteNameFor = (zipName) => zipName.replace(/\.zip$/i, '') + NOTE_SUFFIX;
+
+  // Reads every note in one folder: [{ name, note }]. A note that can't be read is skipped.
+  async function readNotes(entries, toFile) {
+    const out = [];
+    for (const [name, h] of entries) {
+      try {
+        const note = JSON.parse(await (await toFile(h)).text());
+        if (note && typeof note === 'object') out.push({ name, note });
+      } catch (_) { /* not a note */ }
+    }
+    return out;
+  }
+
+  // A drive's note is the one named for its file, or else one naming the same recording (a renamed ZIP).
+  function attachNote(d, notes, expectedName) {
+    const hit = notes.find((n) => n.name === expectedName) || notes.find((n) => n.note.drive === d.runName && n.name !== FOLDER_NOTE);
+    if (hit) { d.review = hit.note; Object.defineProperty(d.review, '__file', { value: hit.name, enumerable: false }); }
+  }
+
+  /**
+   * Saves a drive's review note beside its file. Asks the browser for permission to edit the
+   * folder first; must be called straight from a click. Throws when the note can't be written.
+   */
+  async function saveReview(d, note) {
+    if (!d.place) throw new Error('This drive was not opened from the Drive Library folder, so its review can\'t be saved here.');
+    const ok = (await d.place.root.queryPermission({ mode: 'readwrite' })) === 'granted' ||
+      (await d.place.root.requestPermission({ mode: 'readwrite' })) === 'granted';
+    if (!ok) throw new Error('The browser was not allowed to save in the Drive Library folder.');
+    const fh = await d.place.dir.getFileHandle(d.place.noteName, { create: true });
+    const w = await fh.createWritable();
+    await w.write(JSON.stringify(note, null, 2) + '\n');
+    await w.close();
+    d.review = note;
   }
 
   // The shared rules write ZIPs uncompressed in a browser (browsers only compress asynchronously).
@@ -172,5 +236,5 @@ const Library = (() => {
     return new Blob([...parts, ...central, end], { type: 'application/zip' });
   }
 
-  return { fromDirectoryHandle, fromFiles, readZipIndex, readZipEntry, compressZip };
+  return { fromDirectoryHandle, fromFiles, readZipIndex, readZipEntry, compressZip, saveReview };
 })();

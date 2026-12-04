@@ -245,7 +245,7 @@ object MapPoints {
         p["nrSsRsrp"] = js(fresh.nr.int("ssRsrp"))
         p["nrSsSinr"] = js(fresh.nr.int("ssSinr"))
         p["signalAgeMs"] = js(fresh.ageMs)
-        p["signalSource"] = JsonPrimitive(fresh.source ?: "No fresh reading")
+        p["signalSource"] = JsonPrimitive(fresh.source ?: SignalPick.NO_FRESH)
     }
 
     private fun finish(p: MutableMap<String, JsonElement>, title: String, sym: Symbol, lte: JsonObject?, nr: JsonObject?) {
@@ -292,7 +292,7 @@ object MapPoints {
 
     private fun v(x: Int?) = x?.toString() ?: "--"
 
-    private fun metersBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    internal fun metersBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6_371_000.0
         val toRad = PI / 180
         val dLat = (lat2 - lat1) * toRad

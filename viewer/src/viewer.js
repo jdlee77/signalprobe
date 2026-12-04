@@ -8,6 +8,7 @@
   const el = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
+      if (v == null) continue;
       if (k === 'class') e.className = v;
       else if (k === 'text') e.textContent = v;
       else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
@@ -30,13 +31,17 @@
     if (window.showDirectoryPicker) {
       let dir;
       try { dir = await window.showDirectoryPicker({ id: 'drive-library', mode: 'read' }); } catch (_) { return; }
-      setBusy('Reading the Drive Library…');
-      try {
-        showDrives(await Library.fromDirectoryHandle(dir, (n) => setBusy(`Reading the Drive Library… ${n} drives found`)), dir.name);
-      } finally { setBusy(null); }
+      await openFolder(dir);
     } else {
       $('#folder-input').click();
     }
+  }
+
+  async function openFolder(dir) {
+    setBusy('Reading the Drive Library…');
+    try {
+      showDrives(await Library.fromDirectoryHandle(dir, (n) => setBusy(`Reading the Drive Library… ${n} drives found`)), dir.name);
+    } finally { setBusy(null); }
   }
 
   async function addFiles(files, label) {
@@ -50,6 +55,7 @@
     for (const d of drives) if (!known.has(d.id)) state.drives.push(d);
     state.drives.sort((a, b) => (b.runName > a.runName ? 1 : b.runName < a.runName ? -1 : 0));
     $('#library-name').textContent = label ? `${label}: ${state.drives.length} drive${state.drives.length === 1 ? '' : 's'}` : '';
+    Quality.checkAll(state.drives, qualityChanged);
     renderDriveList();
     if (!drives.length) toast('No drives found there. A drive is a Signal Probe raw data ZIP (Share raw data in the app).');
     else if (!state.open && state.drives.length === 1) openDrive(state.drives[0]);
@@ -57,21 +63,44 @@
 
   function renderDriveList() {
     const q = $('#drive-search').value.trim().toLowerCase();
+    const hideExcluded = prefs.hideExcluded;
     const list = $('#drive-list');
     list.replaceChildren();
+    let hidden = 0;
     for (const d of state.drives) {
       if (q && !(d.name + ' ' + d.started + ' ' + d.path).toLowerCase().includes(q)) continue;
+      const excluded = !!(d.review && d.review.excluded);
+      if (excluded && hideExcluded && !(state.open && state.open.entry === d)) { hidden++; continue; }
       const mins = Math.max(1, Math.round(d.seconds / 60));
+      const quality = Quality.known(d);
+      const badges = el('span', { class: 'badges' });
+      if (excluded) badges.append(el('span', { class: 'badge excluded', title: d.review.reason || '', text: 'Excluded' }));
+      if (quality && quality.flags.length) {
+        badges.append(el('span', {
+          class: 'badge flag',
+          title: quality.flags.map((f) => f.title).join(', '),
+          text: quality.flags.length === 1 ? quality.flags[0].title : `${quality.flags.length} quality flags`,
+        }));
+      } else if (!quality && Quality.isChecking(d)) badges.append(el('span', { class: 'badge checking', text: 'Checking…' }));
       const item = el('button', {
-        class: 'drive' + (state.open && state.open.entry === d ? ' current' : ''),
+        class: 'drive' + (state.open && state.open.entry === d ? ' current' : '') + (excluded ? ' is-excluded' : ''),
         title: d.path,
         onclick: () => openDrive(d),
       },
       el('span', { class: 'drive-name', text: d.name }),
-      el('span', { class: 'drive-meta', text: `${d.label ? d.started + ' · ' : ''}${d.estimated ? 'about ' : ''}${mins} min` }));
+      el('span', { class: 'drive-meta', text: `${d.label ? d.started + ' · ' : ''}${d.estimated ? 'about ' : ''}${mins} min` }),
+      badges.childNodes.length ? badges : null);
       list.append(item);
     }
+    $('#hidden-count').textContent = hidden ? `(${hidden})` : '';
     $('#library-empty').hidden = state.drives.length > 0;
+  }
+
+  // A drive's quality check finished: update its badge, and its Quality section if it is open.
+  let listQueued = false;
+  function qualityChanged(d) {
+    if (!listQueued) { listQueued = true; requestAnimationFrame(() => { listQueued = false; renderDriveList(); }); }
+    if (state.open && state.open.entry === d) renderSummary();
   }
 
   // ---------------------------------------------------------------- Opening a drive
@@ -97,6 +126,7 @@
       renderDriveList();
       drawMap();
       renderSummary();
+      Quality.of(entry).then(() => qualityChanged(entry), (err) => console.warn('Quality check failed', err));
       showTab('drive');
       resizeTimeline();
     } catch (err) {
@@ -619,6 +649,8 @@
         ['File', m.entry.path],
       ]));
 
+    renderQuality(box, m);
+
     box.append(el('h3', { text: `Dead zones (${m.problems.length})` }));
     if (!m.problems.length) box.append(el('p', { class: 'muted', text: 'No stretch without service on this drive.' }));
     const list = el('div', { class: 'problems' });
@@ -644,6 +676,106 @@
         el('button', { onclick: () => download('GeoJSON', () => m.drive.geoJsonZip(), `${m.drive.fileBase}-GeoJSON.zip`) , text: 'GeoJSON (CalTopo, ArcGIS)' }),
         el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth)' }),
         el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}-TAK.zip`), text: 'TAK data package' })));
+  }
+
+  // ---------------------------------------------------------------- Quality and review
+  // Quality Flags only warn; a drive test lead decides whether to exclude a drive. The decision is
+  // a note beside the drive's file in the Drive Library (docs/adr/0006), so everyone sees it.
+
+  const OTHER_REASONS = ['Wrong vehicle or phone', 'Test or practice drive', 'Other'];
+  const FLAG_TITLES = ['Poor GPS', 'GPS jumps', 'Stale readings', 'Pocket/bag placement', 'Short drive'];
+
+  function renderQuality(box, m) {
+    const d = m.entry;
+    const q = Quality.known(d);
+    const review = d.review;
+    box.append(el('h3', { text: 'Quality' }));
+    if (review && review.excluded) {
+      box.append(el('div', { class: 'excluded-banner' },
+        el('div', {}, el('strong', { text: 'Excluded: ' }), review.reason || 'no reason given', review.comment ? ` · ${review.comment}` : null),
+        el('div', { class: 'small', text: `By ${review.by || 'unknown'}${review.at ? ' on ' + fmtDate(Date.parse(review.at)) : ''}. Its readings stay in the Drive Library but are left out of hex maps.` })));
+    }
+    if (!q) {
+      box.append(el('p', { class: 'muted', text: 'Checking this drive…' }));
+    } else {
+      box.append(kv([['Phone placement', q.placement || 'Not recorded (recorded before Signal Probe 0.10)']]));
+      if (!q.flags.length) box.append(el('p', { class: 'muted', text: 'No quality flags.' }));
+      for (const f of q.flags) {
+        const at = f.at != null && f.at < m.secs.length ? f.at : null;
+        box.append(el('div', { class: 'flag-card' },
+          el('div', { class: 'flag-title', text: f.title }),
+          el('div', { class: 'flag-detail', text: f.detail }),
+          at == null ? null : el('button', {
+            class: 'link', text: `Show the first one (${fmtTime(m.times[at], true)})`,
+            onclick: () => { fitMapTo(at, Math.min(m.secs.length - 1, at + 30)); select(at, { pan: false }); },
+          })));
+      }
+    }
+    renderReviewControls(box, m, q);
+  }
+
+  function renderReviewControls(box, m, q) {
+    const d = m.entry;
+    const excluded = !!(d.review && d.review.excluded);
+    const area = el('div', { class: 'review' });
+    box.append(area);
+    const showButton = () => {
+      area.replaceChildren(el('button', {
+        class: excluded ? '' : 'danger',
+        text: excluded ? 'Include this drive again…' : 'Exclude this drive…',
+        disabled: d.place ? null : 'disabled',
+        onclick: showForm,
+      }));
+      if (!d.place) {
+        area.append(el('p', { class: 'muted small', text: 'To exclude or include drives, open the Drive Library with "Open Drive Library folder" in Edge or Chrome. Only drive test leads can save there.' }));
+      }
+      const history = d.review && Array.isArray(d.review.history) ? d.review.history : [];
+      if (history.length) {
+        const det = el('details', { class: 'history' }, el('summary', { text: `Review history (${history.length})` }));
+        for (const h of [...history].reverse()) {
+          det.append(el('div', { class: 'small', text: `${h.at ? fmtDate(Date.parse(h.at)) + ' ' + fmtTime(Date.parse(h.at)) : ''} · ${h.by || 'unknown'}: ${h.excluded ? 'Excluded' : 'Included'}${h.reason ? ' (' + h.reason + ')' : ''}${h.comment ? ' · ' + h.comment : ''}` }));
+        }
+        area.append(det);
+      }
+    };
+    const showForm = () => {
+      const raised = q ? q.flags.map((f) => f.title) : [];
+      const reasons = [...raised, ...FLAG_TITLES.filter((t) => !raised.includes(t)), ...OTHER_REASONS];
+      const reason = el('select', { id: 'review-reason' }, ...reasons.map((r) => el('option', { value: r, text: r })));
+      const comment = el('textarea', { id: 'review-comment', rows: '2', placeholder: excluded ? 'Why it can be used again (optional)' : 'Details (needed for Other)' });
+      const name = el('input', { id: 'review-name', type: 'text', placeholder: 'Your name' });
+      name.value = prefs.reviewer || '';
+      const error = el('p', { class: 'form-error', hidden: 'hidden' });
+      const save = el('button', { class: excluded ? 'primary' : 'danger', text: excluded ? 'Include again' : 'Exclude drive' });
+      save.addEventListener('click', async () => {
+        const who = name.value.trim();
+        const why = excluded ? '' : reason.value;
+        const text = comment.value.trim();
+        const problem = !who ? 'Enter your name.' : why === 'Other' && !text ? 'Describe the reason in Details.' : null;
+        if (problem) { error.textContent = problem; error.hidden = false; return; }
+        const entry = { excluded: !excluded, reason: why, comment: text, by: who, at: new Date().toISOString() };
+        const history = d.review && Array.isArray(d.review.history) ? d.review.history : [];
+        const note = { kind: 'Signal Probe drive review', version: 1, drive: d.runName, file: d.fileName, ...entry, history: [...history, entry] };
+        try {
+          await Library.saveReview(d, note);   // asks the browser for permission to save first
+        } catch (err) {
+          error.textContent = err.message || String(err); error.hidden = false; return;
+        }
+        setPref({ reviewer: who });
+        toast(entry.excluded ? `Excluded. Others see it once OneDrive has synced the folder.` : 'Included again.');
+        renderSummary();
+        renderDriveList();
+      });
+      area.replaceChildren(el('div', { class: 'review-form' },
+        el('strong', { text: excluded ? 'Include this drive again' : 'Exclude this drive' }),
+        excluded ? null : el('label', { for: 'review-reason', text: 'Reason' }), excluded ? null : reason,
+        el('label', { for: 'review-comment', text: excluded ? 'Comment' : 'Details' }), comment,
+        el('label', { for: 'review-name', text: 'Your name' }), name,
+        error,
+        el('div', { class: 'form-buttons' }, save, el('button', { text: 'Cancel', onclick: showButton }))));
+      (excluded ? comment : reason).focus();
+    };
+    showButton();
   }
 
   async function download(what, make, name) {
@@ -707,7 +839,7 @@
   // Choices (and the color theme) are kept in this browser's storage for the next visit.
 
   const PREFS_KEY = 'driveTestViewer.prefs';
-  const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null };
+  const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null, hideExcluded: true, reviewer: '' };
   let prefs = { ...DEFAULT_PREFS };
   const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
@@ -754,6 +886,7 @@
     $('#show-drives').checked = prefs.drives;
     $('#show-details').checked = prefs.details;
     $('#show-timeline').checked = prefs.timeline;
+    $('#hide-excluded').checked = prefs.hideExcluded;
     relayout();
   }
 
@@ -811,6 +944,7 @@
     $('#show-drives').addEventListener('change', (e) => setPref({ drives: e.target.checked }));
     $('#show-details').addEventListener('change', (e) => setPref({ details: e.target.checked }));
     $('#show-timeline').addEventListener('change', (e) => setPref({ timeline: e.target.checked }));
+    $('#hide-excluded').addEventListener('change', (e) => { setPref({ hideExcluded: e.target.checked }); renderDriveList(); });
     $('#reset-layout').addEventListener('click', () => setPref({ drives: true, details: true, timeline: true, timelineHeight: null }));
     $('#toggle-drives').addEventListener('click', () => setPref({ drives: !prefs.drives }));
     $('#toggle-details').addEventListener('click', () => setPref({ details: !prefs.details }));
@@ -846,6 +980,6 @@
   }
 
   // For tests and the browser console.
-  window.DriveViewer = { state, openDrive, select, addFiles };
+  window.DriveViewer = { state, openDrive, select, addFiles, openFolder };
   init();
 })();

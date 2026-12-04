@@ -10,11 +10,13 @@ import java.io.File
 data class RunMeta(
     val name: String?,          // what the driver called it, e.g. "Hwy 20 Sweet Home to Sisters"
     val durationSec: Int? = null,
+    val placement: String? = null,   // PhonePlacement.label, chosen at Start; null on older drives
 ) {
     fun save(runDir: File) {
         File(runDir, FILE).writeText(JSONObject()
             .put("name", name ?: JSONObject.NULL)
             .put("durationSec", durationSec ?: JSONObject.NULL)
+            .put("placement", placement ?: JSONObject.NULL)
             .toString(2))
     }
 
@@ -29,6 +31,7 @@ data class RunMeta(
                 RunMeta(
                     name = o.optString("name").takeIf { !o.isNull("name") && it.isNotBlank() },
                     durationSec = if (o.isNull("durationSec")) null else o.optInt("durationSec"),
+                    placement = o.optString("placement").takeIf { !o.isNull("placement") && it.isNotBlank() },
                 )
             } catch (_: Exception) { RunMeta(null) }
         }

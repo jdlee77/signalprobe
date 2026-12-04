@@ -21,7 +21,8 @@ import kotlin.math.roundToLong
 @JsExport
 class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, val runName: String) {
     /** The driver's name for the Drive, or null. */
-    val label: String? = metaJson?.let { MapPoints.parse(it) }.str("name")?.takeIf { it.isNotBlank() }
+    private val meta: JsonObject? = metaJson?.let { MapPoints.parse(it) }
+    val label: String? = meta.str("name")?.takeIf { it.isNotBlank() }
     /** The name to show, e.g. "Home around town" or "Drive Thu Dec 3, 7:00 PM". */
     val name: String = DriveNames.displayName(label, runName)
     /** "SignalProbe-Home-around-town-20261203-145018", the start of every export file name. */
@@ -114,6 +115,9 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
         return JsonObject(mapOf("tick" to tick, "points" to JsonArray(pts))).toString()
     }
 
+    /** The Drive's Quality Flags; see [qualityOf]. */
+    fun qualityJson(): String = qualityText(QualityCheck.check(ticks, meta, homePlmn))
+
     /** A zip of the GeoJSON files the app would export. */
     fun geoJsonZip(): ByteArray = zipOf(DriveExports.geoJson(collected, label, runName))
 
@@ -137,3 +141,27 @@ fun runNameIn(fileName: String): String? = DriveNames.findRunName(fileName)
 /** "Thu Dec 3, 2:50 PM" for a run name. */
 @JsExport
 fun startedText(runName: String): String = DriveNames.startedText(runName)
+
+/**
+ * Quality Flags for a recording, without the rest of the viewer's work, for checking a whole Drive
+ * Library: {"seconds", "placement" (or null), "flags": [{"code", "title", "detail", "at"}]}.
+ * "at" is the index of the first second the flag applies to, or null.
+ */
+@JsExport
+fun qualityOf(ticksJsonl: String, deviceJson: String?, metaJson: String?): String {
+    val ticks = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()
+    return qualityText(QualityCheck.check(ticks, metaJson?.let { MapPoints.parse(it) }, MapPoints.homePlmns(deviceJson)))
+}
+
+private fun qualityText(r: QualityCheck.Result): String = JsonObject(mapOf(
+    "seconds" to JsonPrimitive(r.seconds),
+    "placement" to js(r.placement?.label),
+    "flags" to JsonArray(r.flags.map { f ->
+        JsonObject(mapOf(
+            "code" to JsonPrimitive(f.flag.name),
+            "title" to JsonPrimitive(f.flag.title),
+            "detail" to JsonPrimitive(f.detail),
+            "at" to js(f.firstIndex),
+        ))
+    }),
+)).toString()

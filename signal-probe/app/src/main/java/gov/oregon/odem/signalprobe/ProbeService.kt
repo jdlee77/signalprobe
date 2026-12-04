@@ -99,7 +99,8 @@ class ProbeService : Service() {
         startForegroundNow()
         try {
             begin(intent?.getStringExtra(EXTRA_NAME)?.trim()?.takeIf { it.isNotEmpty() },
-                intent?.getIntExtra(EXTRA_LIVE_S, 0) ?: 0)
+                intent?.getIntExtra(EXTRA_LIVE_S, 0) ?: 0,
+                intent?.getStringExtra(EXTRA_PLACEMENT))
         } catch (t: Throwable) {
             ProbeState.status = "Could not start recording: $t"
             stopSelf()
@@ -126,7 +127,7 @@ class ProbeService : Service() {
 
     private var driveName: String? = null
 
-    private fun begin(name: String?, liveSeconds: Int) {
+    private fun begin(name: String?, liveSeconds: Int, placement: String?) {
         driveName = name
         ProbeState.running = true
         wake = getSystemService(PowerManager::class.java)
@@ -135,7 +136,7 @@ class ProbeService : Service() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val dir = File(getExternalFilesDir(null), "runs/$stamp").apply { mkdirs() }
         ProbeState.runDir = dir
-        RunMeta(name).save(dir)
+        RunMeta(name, placement = placement).save(dir)
         ticks = File(dir, "ticks.jsonl").bufferedWriter()
         events = File(dir, "events.jsonl").bufferedWriter()
 
@@ -603,7 +604,8 @@ class ProbeService : Service() {
     override fun onDestroy() {
         if (ProbeState.running) {
             event("stop", JSONObject().put("ticks", tickCount))
-            ProbeState.runDir?.let { try { RunMeta(driveName, tickCount).save(it) } catch (_: Throwable) {} }
+            // Keeps a rename made during the drive, and the placement chosen at Start.
+            ProbeState.runDir?.let { try { RunMeta.load(it).let { m -> m.copy(name = m.name ?: driveName, durationSec = tickCount) }.save(it) } catch (_: Throwable) {} }
             ProbeState.running = false
             main.removeCallbacksAndMessages(null)
             subs.forEach { try { it.stop() } catch (_: Throwable) {} }
@@ -628,8 +630,10 @@ class ProbeService : Service() {
 
         const val EXTRA_NAME = "name"
         const val EXTRA_LIVE_S = "liveSeconds"
-        fun start(ctx: Context, name: String?, liveSeconds: Int = 0) =
-            ctx.startForegroundService(Intent(ctx, ProbeService::class.java).putExtra(EXTRA_NAME, name).putExtra(EXTRA_LIVE_S, liveSeconds))
+        const val EXTRA_PLACEMENT = "placement"
+        fun start(ctx: Context, name: String?, liveSeconds: Int = 0, placement: String? = null) =
+            ctx.startForegroundService(Intent(ctx, ProbeService::class.java).putExtra(EXTRA_NAME, name)
+                .putExtra(EXTRA_LIVE_S, liveSeconds).putExtra(EXTRA_PLACEMENT, placement))
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ProbeService::class.java))
     }
 }

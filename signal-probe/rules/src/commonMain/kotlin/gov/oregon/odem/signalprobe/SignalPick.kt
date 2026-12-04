@@ -16,6 +16,9 @@ object SignalPick {
     /** Numbers older than this are not used: the reading shows as "no fresh reading". */
     const val MAX_AGE_MS = 30_000L
 
+    /** What a reading's Signal Source says when no numbers were fresh enough. */
+    const val NO_FRESH = "No fresh reading"
+
     // TelephonyManager network types, as recorded in registrations' accessTech.
     const val TECH_LTE = 13
     const val TECH_NR = 20
