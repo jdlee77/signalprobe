@@ -901,7 +901,22 @@
     size: hexState.size, carrier: hexState.carrier, link: hexState.link, months: hexState.months,
     placements: hexState.placements, includeStale: hexState.includeStale,
     before: hexState.before, after: hexState.after, stat: hexState.stat,
+    minReadings: prefs.hexMinReadings, minDrives: prefs.hexMinDrives,
   });
+
+  // How Low Confidence hexes look: full color with a dashed outline, hatched, faded or hidden.
+  const LOW_STYLES = [['outline', 'Full color, dashed outline'], ['hatch', 'Hatched'], ['fade', 'Faded'], ['hide', 'Hidden']];
+  function lowLook(lc, alpha = 0.72) {
+    if (!lc) return { alpha };
+    switch (prefs.hexLowStyle) {
+      case 'hatch': return { alpha, hatched: true };
+      case 'fade': return { alpha: 0.28 };
+      case 'hide': return null;
+      default: return { alpha, dashed: true };
+    }
+  }
+  const lowRule = () => `fewer than ${prefs.hexMinReadings} reading${prefs.hexMinReadings === 1 ? '' : 's'} or ${prefs.hexMinDrives} drive${prefs.hexMinDrives === 1 ? '' : 's'}`;
+  const lowOff = () => prefs.hexMinReadings <= 1 && prefs.hexMinDrives <= 1;
   const changeView = () => hexState.view === 'change';
 
   // Before and After default to "the latest month against every earlier one", and are reset when
@@ -935,12 +950,13 @@
   function drawHexes() {
     removeHexLayer();
     const median = hexState.stat === 'median';
-    const items = changeView() ? hexState.summaries.filter((x) => hexState.showOneSided || (x.b && x.a)).map((x) => ({
-      h: x.h, fill: x.c, hatched: x.lc && !!(x.b && x.a), alpha: x.b && x.a ? 0.8 : 0.3,
+    const both = (x) => !!(x.b && x.a);
+    const items = changeView() ? hexState.summaries.filter((x) => (hexState.showOneSided || both(x)) && (!both(x) || lowLook(x.lc))).map((x) => ({
+      h: x.h, fill: x.c, ...(both(x) ? lowLook(x.lc, 0.8) : { alpha: 0.3 }),
       title: x.t + (x.dl != null && x.k !== 'same' ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${hexState.link === 'Satellite' ? ' level' : ' dB'})` : '')
         + (x.b && x.a ? ` · before ${x.b.t}, after ${x.a.t}` : ''),
-    })) : hexState.summaries.map((x) => ({
-      h: x.h, fill: median ? x.mc : x.wc, hatched: x.lc,
+    })) : hexState.summaries.filter((x) => lowLook(x.lc)).map((x) => ({
+      h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc),
       title: `${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
     }));
     if (!items.length) return;
@@ -992,7 +1008,9 @@
         const both = hexState.summaries.filter((x) => x.b && x.a).length;
         parts.push(`${both} hex${both === 1 ? '' : 'es'} driven in both periods`);
         if (hexState.facets.months.length < 2) parts.push('a change map needs drives from at least two months');
-      } else parts.push(`${hexState.summaries.length} hexes shown`);
+      } else parts.push(`${hexState.summaries.length} hexes`);
+      const low = hexState.summaries.filter((x) => x.lc && (!changeView() || (x.b && x.a))).length;
+      if (low) parts.push(`${low} Low Confidence${prefs.hexLowStyle === 'hide' ? ' (hidden)' : ''}`);
     }
     $('#hex-status').textContent = parts.join(' · ');
   }
@@ -1071,7 +1089,31 @@
       el('p', { class: 'muted small', text: 'External antenna reads stronger and Pocket/bag weaker than a handheld phone, so they are off unless chosen.' }),
       el('label', { class: 'switch' }, el('input', { type: 'checkbox', id: 'hex-stale', onchange: (e) => change({ includeStale: e.target.checked }) }),
         ' Include stale readings'),
-      el('p', { class: 'muted small', text: 'Stale readings are signal numbers the phone repeated from earlier, often from another place. Off, they count as in service but not toward the median and worst 10%.' })];
+      el('p', { class: 'muted small', text: 'Stale readings are signal numbers the phone repeated from earlier, often from another place. Off, they count as in service but not toward the median and worst 10%.' }),
+      ...lowControls(change)];
+  }
+
+  // Low Confidence: how little data counts as "little", and how those hexes look. Kept for next time.
+  // After a disaster there may be one drive only: "One drive is enough" colors every hex it crossed.
+  function lowControls(change) {
+    const pick = (id, key, options) => el('select', { id, onchange: (e) => { setPref({ [key]: Number(e.target.value) }); change({}); } },
+      ...options.map(([v, label]) => el('option', { value: String(v), text: label })));
+    const preset = (text, readings, drives) => el('button', { class: 'chip-button', text,
+      onclick: () => { setPref({ hexMinReadings: readings, hexMinDrives: drives }); syncHexControls(); change({}); } });
+    return [
+      el('div', { class: 'field-label', text: 'Low Confidence' }),
+      el('div', { class: 'seasons' },
+        preset('One drive is enough (after a disaster)', 3, 1),
+        preset('Standard (5 readings, 2 drives)', 5, 2),
+        preset('Off', 1, 1)),
+      el('div', { class: 'low-rule' }, 'Fewer than ',
+        pick('hex-min-readings', 'hexMinReadings', [[1, '1 (off)'], [3, '3'], [5, '5'], [10, '10'], [30, '30']]),
+        ' readings (seconds) or ',
+        pick('hex-min-drives', 'hexMinDrives', [[1, '1 (off)'], [2, '2'], [3, '3'], [5, '5']]),
+        ' drives'),
+      el('div', { class: 'field-label', text: 'Show Low Confidence hexes' }),
+      radios('hex-low-style', LOW_STYLES, prefs.hexLowStyle, (v) => { setPref({ hexLowStyle: v }); drawHexes(); renderHexLegend(); renderHexStatus(); }),
+    ];
   }
 
   // Puts the controls in step with hexState (after a refresh picked a carrier or link, or a season).
@@ -1088,6 +1130,9 @@
     if ($('#hex-onesided')) $('#hex-onesided').checked = hexState.showOneSided;
     for (const i of document.querySelectorAll('#hex-placements input')) i.checked = hexState.placements.includes(i.value);
     $('#hex-stale').checked = hexState.includeStale;
+    $('#hex-min-readings').value = String(prefs.hexMinReadings);
+    $('#hex-min-drives').value = String(prefs.hexMinDrives);
+    for (const r of document.querySelectorAll('input[name=hex-low-style]')) r.checked = r.value === prefs.hexLowStyle;
   }
 
   function renderHexLegend() {
@@ -1100,7 +1145,7 @@
         sw('#08519C', 'Gained service'), sw('#6BAED6', `Better by ${step} or more`), sw('#D9D9D9', 'About the same'),
         sw('#FD8D3C', `Worse by ${step} or more`), sw('#B30000', 'Lost service'), sw('#000000', 'No service both times'),
         sw('#9E9E9E', 'No signal numbers, or driven in only one period (faint)'),
-        sw('#c9ced6', 'Low Confidence in either period', 'hatched'),
+        lowSwatch(sw, 'in either period'),
         el('p', { class: 'muted small', text: 'Lost or gained service: the statistic changed to or from No service, or the share of time with no service moved by 25 points or more.' }));
       return;
     }
@@ -1109,7 +1154,18 @@
       : [sw('#00A651', 'Strong (> -90 dBm)'), sw('#FFD600', 'Fair (-90 to -105 dBm)'), sw('#FF8C00', 'Weak (-105 to -115 dBm)'),
         sw('#E00000', 'Degraded (< -115 dBm)'), sw('#000000', 'No service (or emergency only)'), sw('#9E9E9E', 'No signal numbers')];
     box.replaceChildren(el('h3', { text: hexState.stat === 'median' ? 'Median signal' : 'Worst 10% of the time' }), ...rows,
-      sw('#c9ced6', 'Low Confidence: fewer than 5 readings or 2 drives', 'hatched'));
+      lowSwatch(sw, ''));
+  }
+
+  function lowSwatch(sw, when) {
+    if (lowOff()) return el('p', { class: 'muted small', text: 'Low Confidence is off: every hex is shown the same, however few readings it has.' });
+    const what = `Low Confidence${when ? ' ' + when : ''}: ${lowRule()}`;
+    switch (prefs.hexLowStyle) {
+      case 'hatch': return sw('#8a93a0', what, 'hatched');
+      case 'fade': return sw('#8a93a0', what + ' (faded)', 'faded');
+      case 'hide': return el('p', { class: 'muted small', text: `${what}: hidden.` });
+      default: return sw('#8a93a0', what, 'dashed');
+    }
   }
 
   function renderHexDetail() {
@@ -1131,7 +1187,7 @@
         ['Months', [x.b && 'before ' + x.b.mo.map(monthName).join(', '), x.a && 'after ' + x.a.mo.map(monthName).join(', ')].filter(Boolean).join('; ')],
         ['Hex ID', x.h],
       ]));
-      if (x.lc && x.b && x.a) box.append(el('p', { class: 'muted small', text: 'Low Confidence: one of the periods has fewer than 5 readings or fewer than 2 drives here, so the change may be chance. Drive it again to firm it up.' }));
+      if (x.lc && x.b && x.a) box.append(el('p', { class: 'muted small', text: `Low Confidence: one of the periods has ${lowRule()} here, so the change may be chance. Drive it again to firm it up.` }));
       return;
     }
     box.append(kv([
@@ -1144,7 +1200,7 @@
       ['Roaming', `${x.r}%`],
       ['Hex ID', x.h],
     ]));
-    if (x.lc) box.append(el('p', { class: 'muted small', text: 'Low Confidence: fewer than 5 readings or fewer than 2 drives. Drive it again to firm it up.' }));
+    if (x.lc) box.append(el('p', { class: 'muted small', text: `Low Confidence: ${lowRule()}. Drive it again to firm it up.` }));
   }
 
   function renderHexExports() {
@@ -1179,7 +1235,7 @@ medianWithStale, worst10WithStale  the same with stale numbers included
   async function exportHexSummaries() {
     setBusy('Making Hex Summaries…');
     try {
-      const bytes = await Analysis.exportZip(excludedIds(), HEX_README);
+      const bytes = await Analysis.exportZip(excludedIds(), HEX_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)'), prefs.hexMinReadings, prefs.hexMinDrives);
       const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
       const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       saveBlob(blob, `DriveTest-HexSummaries-${day}.zip`);
@@ -1223,7 +1279,7 @@ lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
       const name = ['ChangeMap', hexState.carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex',
         (hexState.before || []).join('+') || 'none', 'to', (hexState.after || []).join('+') || 'none']
         .map((p) => p.replace(/[^A-Za-z0-9+]+/g, '-')).join('-');
-      const bytes = await Analysis.changeZip(hexQuery(), excludedIds(), name, CHANGE_README);
+      const bytes = await Analysis.changeZip(hexQuery(), excludedIds(), name, CHANGE_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)'));
       const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
       saveBlob(blob, name + '.zip');
     } catch (err) { toast('Could not make the change map: ' + (err.message || err)); }
@@ -1241,7 +1297,8 @@ lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
   // Choices (and the color theme) are kept in this browser's storage for the next visit.
 
   const PREFS_KEY = 'driveTestViewer.prefs';
-  const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null, hideExcluded: true, reviewer: '' };
+  const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null, hideExcluded: true, reviewer: '',
+    hexMinReadings: 5, hexMinDrives: 2, hexLowStyle: 'outline' };
   let prefs = { ...DEFAULT_PREFS };
   const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 

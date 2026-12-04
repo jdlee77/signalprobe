@@ -14,7 +14,7 @@ package gov.oregon.odem.signalprobe
  *  4. Otherwise the statistic moved by [DBM_STEP] dB (or [SATELLITE_STEP] satellite level) or more:
  *     [Kind.BETTER] or [Kind.WORSE]; less: [Kind.SAME].
  * Hexes driven in only one period are [Kind.ONLY_BEFORE] or [Kind.ONLY_AFTER].
- * A change is Low Confidence when either period is.
+ * A change is Low Confidence when either period is (by the query's thresholds).
  */
 object HexChange {
     /** About the spread of two drives' readings at the same place on the same day. */
@@ -80,7 +80,7 @@ object HexChange {
         before: Set<String>, after: Set<String>, worst: Boolean,
     ): List<Change> {
         fun period(months: Set<String>) = HexSummary.summarize(drives,
-            HexSummary.Query(q.size, q.carrier, q.link, months, q.placements, q.includeStale)).associateBy { it.hex }
+            HexSummary.Query(q.size, q.carrier, q.link, months, q.placements, q.includeStale, q.minReadings, q.minDrives)).associateBy { it.hex }
         val b = period(before)
         val a = period(after)
         return (b.keys + a.keys).map { classify(it, b[it], a[it], q.link, worst) }

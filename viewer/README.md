@@ -30,12 +30,13 @@ For the drive you picked:
 **Hex map** (top bar) shows every drive in the library at once, on hexagons, for one SIM carrier and link type at a time (`docs/adr/0003`):
 
 - **Road Hex** (H3 resolution 10, about 130 m) or **Town Hex** (resolution 11, about 50 m), the same hex IDs the phone records.
-- Each hex is colored by its **median** or its **worst 10%** reading. No service and emergency only count as the worst value, so a dead spot is black. Hatched hexes are **Low Confidence**: fewer than 5 readings or fewer than 2 drives.
+- Each hex is colored by its **median** or its **worst 10%** reading. No service and emergency only count as the worst value, so a dead spot is black. Hexes with little data are **Low Confidence**: by default fewer than 5 readings or fewer than 2 drives. They keep their full color with a dashed outline.
 - Hexes are grouped by the SIM's own carrier, so roaming counts toward it, and FirstNet stays separate from AT&T.
 - **Months** (with season shortcuts) show a stretch of time, to see coverage get better or worse, for example after a new tower or an outage.
 - **Phone placement**: handheld drives (Dash mount, Seat/console, Not recorded) by default. External antenna and Pocket/bag can be added.
 - **Include stale readings**: stale numbers (repeated from earlier, often from somewhere else) are left out of the median and worst 10% unless this is on.
 - Click a hex for its numbers: median, worst 10%, readings, drives, months, and No service, stale and roaming shares.
+- **Low Confidence** settings: the thresholds (readings and drives) and how those hexes look (full color with a dashed outline, hatched, faded or hidden). "One drive is enough (after a disaster)" sets 3 readings and 1 drive, so a single drive colors every hex it crossed; "Standard" puts back 5 and 2; "Off" marks nothing. The choices are kept in the browser and used in the exports' `lowConfidence` column.
 - Excluded drives are always left out.
 - **Hex Summaries, all drives** saves a ZIP of Road Hex and Town Hex files as GeoJSON and CSV, one row per hex, carrier, link type, month and placement, with a README. They hold no times, people or vehicles. **This map** saves just the hexes on screen as GeoJSON.
 
@@ -45,7 +46,7 @@ For the drive you picked:
 - otherwise **Better** or **Worse** if it moved by 6 dB (1 satellite level) or more, and **About the same** if not;
 - **No service both times** in black.
 
-Hexes driven in only one period are faint, and can be hidden. Hatched means Low Confidence in either period. Click a hex to see both periods side by side. **This change map** saves it as GeoJSON and CSV with a README. The rules are in `HexChange` in the shared rules.
+Hexes driven in only one period are faint, and can be hidden. Low Confidence in either period is marked the same way as on the coverage map. Click a hex to see both periods side by side. **This change map** saves it as GeoJSON and CSV with a README. The rules are in `HexChange` in the shared rules.
 
 Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
 

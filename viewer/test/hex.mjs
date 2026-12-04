@@ -134,6 +134,32 @@ await page.check('input[name=hex-stat][value=worst]'); await settle();
 check(/Worst 10%/.test(await page.textContent('#hex-legend')), 'the legend follows Median / Worst 10%');
 await page.check('input[name=hex-stat][value=median]'); await settle();
 
+// Low Confidence options: after a disaster one drive may be all there is.
+check(/dashed outline/i.test(await page.textContent('#hexpanel')) && /Low Confidence: fewer than 5 readings or 2 drives/.test(await page.textContent('#hex-legend')),
+  'Low Confidence hexes are full color with a dashed outline by default');
+await page.click('text=One drive is enough (after a disaster)'); await settle();
+const solo = await hexOf(285);
+check(solo && !solo.lc && solo.d === 1, 'with "One drive is enough", a hex one drive crossed is no longer Low Confidence');
+check(await page.inputValue('#hex-min-drives') === '1' && await page.inputValue('#hex-min-readings') === '3', 'the threshold boxes follow the preset');
+await page.selectOption('#hex-min-readings', '30'); await settle();
+check((await hexOf(285)).lc, 'raising the readings threshold makes thin hexes Low Confidence again');
+const shown = async () => page.evaluate(() => window.DriveViewer.hex.summaries.length);
+await page.check('input[name=hex-low-style][value=hide]'); await settle();
+check(/\(hidden\)/.test(await page.textContent('#hex-status')), 'Low Confidence hexes can be hidden: ' + await page.textContent('#hex-status'));
+await page.reload();
+await page.waitForFunction(() => window.DriveViewer);
+const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('driveTestViewer.prefs')));
+check(kept.hexMinReadings === 30 && kept.hexMinDrives === 1 && kept.hexLowStyle === 'hide', 'the Low Confidence choices are remembered');
+await page.evaluate(async () => {
+  const lib = await (await navigator.storage.getDirectory()).getDirectoryHandle('Drive Library');
+  await window.DriveViewer.openFolder(lib);
+});
+await page.click('.mode[data-mode=hex]');
+await page.waitForFunction(() => /Built from 3 drives/.test(document.querySelector('#hex-status')?.textContent || '') && !/still reading/.test(document.querySelector('#hex-status').textContent), null, { timeout: 60000 });
+await page.click('text=Standard (5 readings, 2 drives)'); await settle();
+await page.check('input[name=hex-low-style][value=outline]'); await settle();
+check((await hexOf(285)).lc && (await shown()) > 0, 'Standard puts the default back');
+
 // Clicking a hex on the map shows its numbers.
 const pt = await page.evaluate(({ lat, lon }) => { const m = window.DriveViewer.map; m.setView([lat, lon], 16, { animate: false }); const p = m.latLngToContainerPoint([lat, lon]); const r = m.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, { lat: LAT, lon: lonAt(220) });
 await page.waitForTimeout(300);

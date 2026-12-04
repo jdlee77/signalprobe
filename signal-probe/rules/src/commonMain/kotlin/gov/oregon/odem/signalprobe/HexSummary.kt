@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
  *    10% unless asked for, and counted.
  *  - Median and worst 10% are nearest-rank: the value with at least half (a tenth) of the values at
  *    or below it.
- *  - Low Confidence: fewer than 5 Readings or fewer than 2 Drives.
+ *  - Low Confidence: fewer than 5 Readings or fewer than 2 Drives, by default. The viewer can lower
+ *    both (after a disaster there may be only one drive), so they are carried in the [Query].
  *  - Satellite hexes use Android's satellite signal level (0-4) instead of dBm.
  */
 object HexSummary {
@@ -147,6 +148,9 @@ object HexSummary {
         /** Placements to include: PhonePlacement labels and/or [NOT_RECORDED]. */
         val placements: Set<String>,
         val includeStale: Boolean,
+        /** Low Confidence below this many Readings or Drives. */
+        val minReadings: Int = LOW_READINGS,
+        val minDrives: Int = LOW_DRIVES,
     )
 
     class Stats(
@@ -162,8 +166,10 @@ object HexSummary {
         val median: Int?,
         val worst10: Int?,
         val months: List<String>,
+        val minReadings: Int = LOW_READINGS,
+        val minDrives: Int = LOW_DRIVES,
     ) {
-        val lowConfidence get() = readings < LOW_READINGS || drives < LOW_DRIVES
+        val lowConfidence get() = readings < minReadings || drives < minDrives
     }
 
     fun placementOf(d: DriveTallies) = d.placement ?: NOT_RECORDED
@@ -181,10 +187,13 @@ object HexSummary {
                 a.t.addAll(t); a.drives += d.id; a.months += k.month
             }
         }
-        return acc.map { (hex, a) -> stats(hex, a.t, a.drives.size, a.months.sorted(), q.includeStale) }
+        return acc.map { (hex, a) -> stats(hex, a.t, a.drives.size, a.months.sorted(), q.includeStale, q.minReadings, q.minDrives) }
     }
 
-    fun stats(hex: String, t: Tally, drives: Int, months: List<String>, includeStale: Boolean): Stats {
+    fun stats(
+        hex: String, t: Tally, drives: Int, months: List<String>, includeStale: Boolean,
+        minReadings: Int = LOW_READINGS, minDrives: Int = LOW_DRIVES,
+    ): Stats {
         val table = mutableMapOf<Int, Int>()
         t.fresh.forEach { (v, n) -> table[v] = (table[v] ?: 0) + n }
         if (includeStale) t.staleValues.forEach { (v, n) -> table[v] = (table[v] ?: 0) + n }
@@ -192,7 +201,7 @@ object HexSummary {
         val counts = table.entries.sortedBy { it.key }.map { it.key to it.value }
         val n = counts.sumOf { it.second }
         return Stats(hex, t.readings, drives, t.noService, t.stale, t.roaming, n,
-            rank(counts, n, 0.5), rank(counts, n, 0.1), months)
+            rank(counts, n, 0.5), rank(counts, n, 0.1), months, minReadings, minDrives)
     }
 
     /** Nearest-rank percentile of a value -> count table sorted from worst to best. */
@@ -219,7 +228,7 @@ object HexSummary {
     class ExportRow(val key: Key, val placement: String, val withoutStale: Stats, val withStale: Stats)
 
     /** One row per hex, SIM carrier, Link Type, month and placement, for one hex size. */
-    fun exportRows(drives: Collection<DriveTallies>, size: Size): List<ExportRow> {
+    fun exportRows(drives: Collection<DriveTallies>, size: Size, minReadings: Int = LOW_READINGS, minDrives: Int = LOW_DRIVES): List<ExportRow> {
         class Acc { val t = Tally(); val drives = mutableSetOf<String>() }
         val acc = linkedMapOf<Pair<Key, String>, Acc>()
         for (d in drives) for ((k, t) in d.tallies) {
@@ -230,8 +239,8 @@ object HexSummary {
         return acc.entries.sortedWith(compareBy({ it.key.first.hex }, { it.key.first.carrier }, { it.key.first.link }, { it.key.first.month }, { it.key.second }))
             .map { (k, a) ->
                 ExportRow(k.first, k.second,
-                    stats(k.first.hex, a.t, a.drives.size, listOf(k.first.month), includeStale = false),
-                    stats(k.first.hex, a.t, a.drives.size, listOf(k.first.month), includeStale = true))
+                    stats(k.first.hex, a.t, a.drives.size, listOf(k.first.month), includeStale = false, minReadings, minDrives),
+                    stats(k.first.hex, a.t, a.drives.size, listOf(k.first.month), includeStale = true, minReadings, minDrives))
             }
     }
 

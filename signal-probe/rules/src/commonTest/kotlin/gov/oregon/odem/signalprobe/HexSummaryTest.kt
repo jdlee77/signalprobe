@@ -66,6 +66,11 @@ class HexSummaryTest {
         val two = HexSummary.summarize(listOf(drive("a", null, *five), drive("b", "Dash mount", tick("2026-12-05T18:00:00.000Z", "A", -90))), query()).single()
         assertEquals(2, two.drives)
         assertFalse(two.lowConfidence)
+        // After a disaster one drive may be all there is: the thresholds can be lowered.
+        val oneDriveOk = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, minReadings = 3, minDrives = 1)
+        assertFalse(HexSummary.summarize(listOf(drive("a", null, *five)), oneDriveOk).single().lowConfidence)
+        val two2 = HexSummary.summarize(listOf(drive("a", null, *five.take(2).toTypedArray())), oneDriveOk).single()
+        assertTrue(two2.lowConfidence)   // 2 readings, under 3
     }
 
     @Test fun filtersByMonthAndPlacement() {

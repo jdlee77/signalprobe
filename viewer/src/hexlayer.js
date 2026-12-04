@@ -7,7 +7,7 @@ const HexLayer = L.Renderer.extend({
   options: { padding: 0.5 },
 
   /**
-   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, title: text, alpha: optional fill opacity }]
+   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, dashed: bool (dashed outline), title: text, alpha: optional fill opacity }]
    * @param opts.res H3 resolution of the hexes (10 Road Hex, 11 Town Hex)
    * @param opts.onClick (hex) => void
    */
@@ -117,6 +117,10 @@ const HexLayer = L.Renderer.extend({
       ctx.globalAlpha = 1;
       if (x.hatched) { ctx.fillStyle = this._hatch(); ctx.fill(); }
       if (outline) { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.7; ctx.stroke(); }
+      if (x.dashed) {
+        ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
     const sel = this._selected && this._byId.get(this._selected);
     if (sel) { path(sel); ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke(); }

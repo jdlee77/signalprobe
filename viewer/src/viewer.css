@@ -183,3 +183,7 @@ body.hex-mode #summary, body.hex-mode #second, body.hex-mode .map-key { display:
 .swatch { display: inline-block; width: 18px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.25); opacity: 0.85; flex: none; }
 .swatch.hatched { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.9) 0 2px, transparent 2px 5px) !important; background-color: #8a93a0 !important; }
 #hexpanel .exports { display: flex; flex-direction: column; gap: 6px; }
+.swatch.dashed { border: 1.5px dashed #222; }
+.swatch.faded { opacity: 0.3; }
+#hexpanel .low-rule { line-height: 2; }
+#hexpanel .low-rule select { width: auto; padding: 2px 4px; }

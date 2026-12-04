@@ -113,8 +113,8 @@ class HexLibrary {
      * The Hex Summary export for one size: [GeoJSON text, CSV text], one row per hex, SIM carrier,
      * Link Type, month and Phone Placement (HexSummary.EXPORT_COLUMNS).
      */
-    fun exportFiles(size: String, excludedJson: String, geometryJson: String): Array<String> {
-        val rows = HexSummary.exportRows(chosen(excludedJson), HexSummary.Size.of(size))
+    fun exportFiles(size: String, excludedJson: String, geometryJson: String, minReadings: Int, minDrives: Int): Array<String> {
+        val rows = HexSummary.exportRows(chosen(excludedJson), HexSummary.Size.of(size), minReadings, minDrives)
         val geometry = MapPoints.parse(geometryJson)
         val cols = HexSummary.EXPORT_COLUMNS
         val csv = StringBuilder(cols.joinToString(",") + ",centerLat,centerLon\r\n")
@@ -192,6 +192,8 @@ class HexLibrary {
             months = o.arr("months")?.map { it.jsonPrimitive.content }?.toSet(),
             placements = o.arr("placements")?.map { it.jsonPrimitive.content }?.toSet().orEmpty(),
             includeStale = o.bool("includeStale") == true,
+            minReadings = o.int("minReadings") ?: HexSummary.LOW_READINGS,
+            minDrives = o.int("minDrives") ?: HexSummary.LOW_DRIVES,
         )
     }
 
