@@ -9,11 +9,11 @@ One collection run, from pressing Start to pressing Stop. Records who drove, whi
 _Not:_ "session", "trip", "run".
 
 **Excluded Drive**
-A Drive a drive test lead has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. Reversible, and every change is kept with who made it and when.
+A Drive a drive test lead has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. The mark is a note kept beside the Drive's file in the Drive Library, so everyone sees it; it records who made each change and when, and removing the exclusion reverses it.
 _Not:_ "deleted".
 
 **Quality Flag**
-An automatic warning that a Drive may not be trustworthy: Poor GPS, GPS jumps, Stale readings, Pocket/bag placement, or Short drive. A Quality Flag never excludes a Drive by itself; a drive test lead reads it and decides.
+An automatic warning the Drive Test Viewer raises about a Drive that may be untrustworthy: Poor GPS, GPS jumps, Stale readings, Pocket/bag placement, or Short drive. A Quality Flag never excludes a Drive by itself; a drive test lead reads it and decides whether the Drive becomes an Excluded Drive.
 _Not:_ "error", "rejection".
 
 **Vehicle**
@@ -55,6 +55,9 @@ A small periodic test (every ~30 s) of whether data actually gets through, recor
 **Map Layer**
 The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
 _Not:_ "overlay" (that is what a map app calls an imported file).
+
+**Drive Library**
+The shared folder holding every Drive's raw data file, one per Drive, kept where ODEM staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
 
 ## Live
 

@@ -110,6 +110,33 @@ Phase 1 is done when all three pass the "what done means" list at the top.
 
 ---
 
+## Drive Test Viewer track (alongside M2–M7)
+
+A single web page file, `DriveViewer.html`, opened in Edge or Chrome with nothing to install. It reads the **Drive Library** (a shared internal SharePoint or OneDrive folder of raw drive ZIPs) and stores nothing of its own; drive data never leaves the laptop. ArcGIS Online stays the shared record; the viewer is the analyst's tool next to it. The coverage rules exist once, shared with the app (`docs/adr/0005-one-copy-of-the-coverage-rules.md`).
+
+- **V0 Shared rules:** move the rule code into a shared module built for Android and as JavaScript. **Checkpoint:** re-exporting "Home around town" gives the same result from both.
+- **V1 One drive:**
+  - a map with one layer per Map Layer
+  - a linked signal timeline per SIM: strength, service status, satellite stretches, data checks, stale readings
+  - full details for any second
+  - re-export as GeoJSON, KMZ or a TAK package
+
+  **Checkpoint:** a staff member explains a dead zone on a real drive in under 5 minutes.
+- **V2 Quality control:**
+  - **Quality Flags:** GPS worse than 20 m for over 10% of the drive; jumps over 100 mph; over 25% stale readings; Pocket/bag placement; drives under 5 minutes.
+  - **Excluded Drive:** a note beside the drive's file, with a reason.
+
+  **Checkpoint:** an excluded drive shows as excluded for everyone and drops out of hex maps.
+- **V3 Hex view:**
+  - **Hex Summaries** per carrier and Link Type at Road Hex or Town Hex size
+  - median and worst 10%, with Low Confidence hatched
+  - filters for months, seasons and Phone Placement
+  - GeoJSON/CSV export
+
+  **Checkpoint:** Hex Summaries of all drives open in ArcGIS.
+
+Drives reach the Drive Library from the phone (Share raw data → OneDrive app). Most staff can view the folder; drive test leads can edit it, so only they can exclude drives. The viewer reads raw files from Signal Probe and from the full app. Background maps: free OpenStreetMap maps, plus Esri maps if ODEM provides an ArcGIS key.
+
 ## Data layout (first draft. M1 may change it)
 
 **Readings** (one row per Reading)
@@ -143,3 +170,4 @@ Phase 1 is done when all three pass the "what done means" list at the top.
 - Whether ODEM phones are under device management (affects distribution after Phase 1)
 - GitHub home (needed before M2 so nothing is lost)
 - TAK server admin: open "Drive Test" mission (people who join can only view it; only drive phones add to it), one account and connection package per drive phone, optional automatic mission for chosen groups, about 1 MB per hour per phone allowed (needed before M5b)
+- IT or SharePoint owner: internal "Drive Library" folder for raw drives (staff view, drive test leads edit); OneDrive app on drive phones
