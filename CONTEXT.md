@@ -70,8 +70,21 @@ Satellite Readings appear on a map only where the device was actually connected 
 The number that sets a Reading's color: LTE RSRP, or 5G SS-RSRP when on 5G. Readings on 3G/2G get a fixed "legacy" color. Each Reading records which metric was used.
 
 **Color Band**
-The baked-in display color, from the Signal Metric and Service Status:
-Green > −90 · Yellow −90 to −105 · Orange −105 to −115 · Red < −115 (Degraded) · Purple Emergency Only · Black No Service · Grey legacy network.
+The strength level of a Reading, from the Signal Metric and Service Status: Strong > −90 · Fair −90 to −105 · Weak −105 to −115 · Degraded < −115 · Emergency Only · No Service · Legacy network.
+On Hex maps it is shown as color: Green · Yellow · Orange · Red · Purple · Black · Grey.
+On Reading maps it is shown as Strength Size, because color there is the Network Color.
+
+**Network Color**
+The color of a Reading on a Reading map: whose network carried it. T-Mobile magenta · AT&T/FirstNet light blue · Verizon red · any other carrier gold · a lighter shade of the SIM's own carrier color when Roaming · dark blue for Satellite (any provider) · white for Emergency Only · black for No Service.
+
+**Strength Size**
+On a Reading map, a Reading's dot size from its Color Band: Strong largest, Degraded smallest but never below about two-thirds of Strong. Weak and Degraded dots carry a black outline so problem spots stay easy to see. A Satellite Reading is a ring whose thickness follows the satellite signal level.
+
+**Roaming**
+A Cellular Reading taken on a network other than the SIM's own carrier's. A FirstNet SIM on AT&T is not Roaming.
+
+**Reading map** / **Hex map**
+A Reading map draws every Reading as a point (exports, a single Drive). A Hex map draws Hex Summaries. Each Map Layer of a Reading map is grouped by Color Band so the weak levels can be shown alone.
 
 **Signal Age**
 How old the signal value on a Reading is. The modem refreshes less often than we log (and a standby SIM may refresh rarely), so consecutive Readings can repeat one value.
