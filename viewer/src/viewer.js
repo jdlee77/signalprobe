@@ -266,6 +266,7 @@
     const c = canvas();
     const { height } = layoutRows();
     const w = c.parentElement.clientWidth;
+    if (w < TL.gutter + 40) return;   // the timeline is hidden
     const dpr = window.devicePixelRatio || 1;
     c.style.width = w + 'px'; c.style.height = height + 'px';
     c.width = Math.round(w * dpr); c.height = Math.round(height * dpr);
@@ -287,17 +288,32 @@
     return lo;
   }
 
+  // The timeline's own colors (text, tracks, guide lines) follow the color theme; the coverage
+  // colors themselves never change, so they always match the map and the exports.
+  let colorCache = null;
+  function themeColors() {
+    if (!colorCache) {
+      const css = getComputedStyle(document.documentElement);
+      const v = (name) => css.getPropertyValue(name).trim();
+      colorCache = { ink: v('--ink'), muted: v('--muted'), panel: v('--panel'), track: v('--tl-track'), grid: v('--tl-grid'),
+        gridText: v('--tl-grid-text'), tick: v('--tl-tick'), mark: v('--tl-mark'), hover: v('--tl-hover') };
+    }
+    return colorCache;
+  }
+
   function drawTimeline() {
     const m = state.open;
     if (!m) return;
     const c = canvas();
     const dpr = window.devicePixelRatio || 1;
     const w = c.width / dpr, h = c.height / dpr;
+    if (w < TL.gutter + 40) return;
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     g.font = '11px system-ui, sans-serif';
     g.textBaseline = 'middle';
+    const C = themeColors();
 
     const [va, vb] = viewRange();
     const first = Math.max(0, indexAt(va) - 1), last = Math.min(m.times.length - 1, indexAt(vb) + 1);
@@ -311,13 +327,13 @@
 
     for (const row of rows) {
       if (row.kind === 'title') {
-        g.fillStyle = '#1d2433'; g.font = '600 12px system-ui, sans-serif';
+        g.fillStyle = C.ink; g.font = '600 12px system-ui, sans-serif';
         g.fillText(row.r.title || `SIM ${row.r.sim}`, 8, row.y + 6);
         g.font = '11px system-ui, sans-serif';
         continue;
       }
-      if (row.label) { g.fillStyle = '#5b6472'; g.fillText(row.label, 8, row.kind === 'strength' ? row.y + 8 : row.y + row.h / 2); }
-      g.fillStyle = '#f3f4f6';
+      if (row.label) { g.fillStyle = C.muted; g.fillText(row.label, 8, row.kind === 'strength' ? row.y + 8 : row.y + row.h / 2); }
+      g.fillStyle = C.track;
       g.fillRect(TL.gutter, row.y, plotW, row.h);
 
       if (row.kind === 'strength') drawStrength(g, row, m, first, last, w, colW);
@@ -348,8 +364,8 @@
       g.strokeStyle = color; g.lineWidth = width;
       g.beginPath(); g.moveTo(x, TL.top); g.lineTo(x, h - TL.axis); g.stroke();
     };
-    mark(hoverIndex, 'rgba(17,17,17,0.35)', 1);
-    mark(state.selected, '#111', 2);
+    mark(hoverIndex, C.hover, 1);
+    mark(state.selected, C.mark, 2);
     if (drag && drag.moved) {
       g.fillStyle = 'rgba(37, 99, 235, 0.15)';
       g.fillRect(Math.min(drag.x0, drag.x1), TL.top, Math.abs(drag.x1 - drag.x0), h - TL.axis - TL.top);
@@ -384,7 +400,8 @@
   function drawStrength(g, row, m, first, last, w, colW) {
     const lo = -130, hi = -65;
     const yOf = (dbm) => row.y + row.h - ((Math.max(lo, Math.min(hi, dbm)) - lo) / (hi - lo)) * row.h;
-    g.strokeStyle = '#d8dbe1'; g.lineWidth = 1; g.fillStyle = '#8a91a0'; g.font = '10px system-ui, sans-serif';
+    const C = themeColors();
+    g.strokeStyle = C.grid; g.lineWidth = 1; g.fillStyle = C.gridText; g.font = '10px system-ui, sans-serif';
     for (const edge of [-90, -105, -115]) {
       const y = Math.round(yOf(edge)) + 0.5;
       g.beginPath(); g.moveTo(TL.gutter, y); g.lineTo(w - 8, y); g.stroke();
@@ -419,7 +436,7 @@
       if (x1 - x0 < 1) continue;
       g.save();
       g.beginPath(); g.rect(x0, top, x1 - x0, bottom - top); g.clip();
-      g.fillStyle = '#fff'; g.fillRect(x0, top, x1 - x0, bottom - top);
+      g.fillStyle = themeColors().panel; g.fillRect(x0, top, x1 - x0, bottom - top);
       g.strokeStyle = 'rgba(120,120,120,0.35)'; g.lineWidth = 1;
       g.beginPath();
       for (let x = x0 - (bottom - top); x < x1; x += 6) { g.moveTo(x, bottom); g.lineTo(x + (bottom - top), top); }
@@ -433,7 +450,8 @@
     const span = (b - a) / 1000;
     const steps = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
     const step = (steps.find((s) => span / s <= (w - TL.gutter) / 90) || 7200) * 1000;
-    g.fillStyle = '#5b6472'; g.strokeStyle = '#c8ccd3'; g.textBaseline = 'top';
+    const C = themeColors();
+    g.fillStyle = C.muted; g.strokeStyle = C.tick; g.textBaseline = 'top';
     for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
       const x = Math.round(xOf(t, w)) + 0.5;
       g.beginPath(); g.moveTo(x, h - TL.axis); g.lineTo(x, h - TL.axis + 4); g.stroke();
@@ -684,9 +702,133 @@
 
   // ---------------------------------------------------------------- Start
 
+  // ---------------------------------------------------------------- Layout and settings
+  // The side panels can be closed and the timeline resized or hidden, to give the map more room.
+  // Choices (and the color theme) are kept in this browser's storage for the next visit.
+
+  const PREFS_KEY = 'driveTestViewer.prefs';
+  const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null };
+  let prefs = { ...DEFAULT_PREFS };
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function loadPrefs() {
+    try { prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch (_) { /* storage off: defaults */ }
+  }
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) { /* storage off: this visit only */ }
+  }
+
+  function applyTheme() {
+    const theme = prefs.theme === 'system' ? (darkQuery && darkQuery.matches ? 'dark' : 'light') : prefs.theme;
+    document.documentElement.dataset.theme = theme;
+    colorCache = null;
+    if (state.open) drawTimeline();
+    for (const r of document.querySelectorAll('input[name=theme]')) r.checked = r.value === prefs.theme;
+  }
+
+  // After the map's space changes, Leaflet must measure it again; the timeline redraws at its new width.
+  let relayoutQueued = false;
+  function relayout() {
+    if (relayoutQueued) return;
+    relayoutQueued = true;
+    requestAnimationFrame(() => {
+      relayoutQueued = false;
+      map.invalidateSize({ pan: false });
+      resizeTimeline();
+    });
+  }
+
+  function applyLayout() {
+    document.body.classList.toggle('no-drives', !prefs.drives);
+    document.body.classList.toggle('no-details', !prefs.details);
+    const drivesBtn = $('#toggle-drives'), detailsBtn = $('#toggle-details');
+    drivesBtn.setAttribute('aria-pressed', String(prefs.drives));
+    drivesBtn.title = prefs.drives ? 'Hide the drive list' : 'Show the drive list';
+    detailsBtn.setAttribute('aria-pressed', String(prefs.details));
+    detailsBtn.title = prefs.details ? 'Hide the details panel' : 'Show the details panel';
+    const wrap = $('.timeline-wrap');
+    wrap.classList.toggle('collapsed', !prefs.timeline);
+    wrap.classList.toggle('sized', prefs.timelineHeight != null);
+    wrap.style.height = prefs.timelineHeight != null ? prefs.timelineHeight + 'px' : '';
+    $('#splitter').setAttribute('aria-valuenow', String(prefs.timeline ? Math.round(wrap.getBoundingClientRect().height) : 0));
+    $('#show-drives').checked = prefs.drives;
+    $('#show-details').checked = prefs.details;
+    $('#show-timeline').checked = prefs.timeline;
+    relayout();
+  }
+
+  function setPref(changes) { Object.assign(prefs, changes); savePrefs(); applyLayout(); }
+
+  // The timeline may take at most what leaves the map 160 px; below 40 px it hides.
+  function maxTimelineHeight() { return Math.max(80, $('#workspace').clientHeight - 160); }
+  function setTimelineHeight(px) {
+    if (px < 40) { setPref({ timeline: false }); return; }
+    setPref({ timeline: true, timelineHeight: Math.round(Math.min(px, maxTimelineHeight())) });
+  }
+
+  function initSplitter() {
+    const bar = $('#splitter');
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      bar.classList.add('dragging');
+      document.body.classList.add('resizing');
+      const bottom = $('#workspace').getBoundingClientRect().bottom;
+      const move = (ev) => setTimelineHeight(bottom - ev.clientY - bar.offsetHeight / 2);
+      const up = () => {
+        bar.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        bar.removeEventListener('pointermove', move);
+        bar.removeEventListener('pointerup', up);
+        bar.removeEventListener('pointercancel', up);
+      };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up);
+      bar.addEventListener('pointercancel', up);
+    });
+    bar.addEventListener('dblclick', () => setPref({ timeline: !prefs.timeline }));
+    bar.addEventListener('keydown', (e) => {
+      const now = prefs.timeline ? $('.timeline-wrap').getBoundingClientRect().height : 0;
+      if (e.key === 'ArrowUp') setTimelineHeight(Math.max(now, 40) + 40);
+      else if (e.key === 'ArrowDown') setTimelineHeight(now - 40);
+      else if (e.key === 'Enter') setPref({ timeline: !prefs.timeline });
+      else return;
+      e.preventDefault();
+      e.stopPropagation();   // the arrow keys also step through seconds elsewhere on the page
+    });
+  }
+
+  function initSettings() {
+    const panel = $('#settings'), button = $('#settings-button');
+    const show = (open) => { panel.hidden = !open; button.setAttribute('aria-expanded', String(open)); };
+    button.addEventListener('click', (e) => { e.stopPropagation(); show(panel.hidden); });
+    document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target)) show(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { show(false); button.focus(); } });
+    for (const r of document.querySelectorAll('input[name=theme]')) {
+      r.addEventListener('change', () => { prefs.theme = r.value; savePrefs(); applyTheme(); });
+    }
+    $('#show-drives').addEventListener('change', (e) => setPref({ drives: e.target.checked }));
+    $('#show-details').addEventListener('change', (e) => setPref({ details: e.target.checked }));
+    $('#show-timeline').addEventListener('change', (e) => setPref({ timeline: e.target.checked }));
+    $('#reset-layout').addEventListener('click', () => setPref({ drives: true, details: true, timeline: true, timelineHeight: null }));
+    $('#toggle-drives').addEventListener('click', () => setPref({ drives: !prefs.drives }));
+    $('#toggle-details').addEventListener('click', () => setPref({ details: !prefs.details }));
+    if (darkQuery) darkQuery.addEventListener('change', () => { if (prefs.theme === 'system') applyTheme(); });
+  }
+
+  function initLayout() {
+    loadPrefs();
+    applyTheme();
+    initSettings();
+    initSplitter();
+    applyLayout();
+  }
+
   function init() {
     initMap();
     initTimeline();
+    initLayout();
     for (const b of document.querySelectorAll('.open-folder')) b.addEventListener('click', pickFolder);
     for (const b of document.querySelectorAll('.open-files')) b.addEventListener('click', () => $('#file-input').click());
     $('#folder-input').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f, (f[0].webkitRelativePath || '').split('/')[0]); });

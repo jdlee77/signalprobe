@@ -20,6 +20,8 @@ For the drive you picked:
   Hatched areas mean nothing was recorded. Drag across the timeline to zoom in and double-click to zoom out. Click a moment to see it. The arrow keys step one second, or ten with Shift.
 - **Drive** tab: a summary, the **dead zones** (each stretch where a SIM had no tower service; click one to jump to it), and **exports**.
 - **This moment** tab: everything recorded at the selected second. This covers each SIM's status, strength, network, which report the numbers came from and how old they were, and satellite details, plus position, speed and the data check. It also lists every exported value and the raw recorded line.
+- **More map room**: the buttons at the top left and top right close the drive list and the details panel. Drag the bar above the timeline to make it taller or shorter; double-click it to hide or show the timeline.
+- **Settings** (gear, top right): color theme (Match Windows, Light, Dark or High contrast) and which panels show. Coverage colors never change with the theme, so they always match the exports. Choices are kept in the browser for the next visit.
 
 **Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 

@@ -112,6 +112,27 @@ for (const [i, name, minEntries] of [[0, 'GeoJSON', 2], [1, 'KMZ', 2], [2, 'TAK'
   const entries = bytes.toString('latin1').split('PK\x01\x02').length - 1;
   check(bytes.readUInt32LE(0) === 0x04034b50 && entries >= minEntries, `${name} export downloads (${dl.suggestedFilename()}, ${entries} files inside)`);
 }
+// Layout and settings: closing both side panels widens the map, the timeline bar resizes it, and
+// the color theme is kept for the next visit.
+const mapWidth = async () => (await page.locator('#map').boundingBox()).width;
+const before = await mapWidth();
+await page.click('#toggle-drives'); await page.click('#toggle-details'); await page.waitForTimeout(300);
+check(await mapWidth() > before + 500, `closing the side panels widens the map (${Math.round(before)} to ${Math.round(await mapWidth())} px)`);
+const tlBox = async () => page.locator('.timeline-wrap').boundingBox();
+const tl0 = await tlBox(), bar = await page.locator('#splitter').boundingBox();
+await page.mouse.move(bar.x + bar.width / 2, bar.y + 4); await page.mouse.down();
+await page.mouse.move(bar.x + bar.width / 2, bar.y + 150, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(300);
+const tl1 = await tlBox();
+check(tl1.height < tl0.height - 100, `dragging the bar shrinks the timeline (${Math.round(tl0.height)} to ${Math.round(tl1.height)} px)`);
+await page.dblclick('#splitter'); await page.waitForTimeout(200);
+check(!(await page.isVisible('.timeline-wrap')), 'double-clicking the bar hides the timeline');
+await page.click('#settings-button'); await page.check('input[name=theme][value=dark]');
+check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme applies');
+await page.reload();
+check(await page.evaluate(() => document.documentElement.dataset.theme + ' ' + document.body.className) === 'dark no-drives no-details',
+  'theme and layout are remembered after reopening the page');
+await page.click('#settings-button'); await page.click('#reset-layout'); await page.check('input[name=theme][value=system]');
+
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close();
 
