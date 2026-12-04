@@ -1,6 +1,6 @@
 # Drive Test Viewer
 
-One web page file, `DriveViewer.html`, for looking at Signal Probe drives on an ODEM laptop. Open it in Edge or Chrome; there is nothing to install. It reads drives from the **Drive Library** folder and stores nothing. Drive data never leaves the laptop. Only the background map tiles come from the internet (OpenStreetMap).
+One web page file, `DriveViewer.html`, for looking at Signal Probe drives on an ODEM laptop. Open it in Edge or Chrome; there is nothing to install. It reads drives from the **Drive Library** folder and stores nothing. Drive data never leaves the laptop. Only the background map comes from the internet: the U.S. Geological Survey's public topo map and aerial imagery, which need no key. (OpenStreetMap's free map server refuses pages opened as a file, so it is not used.)
 
 ## Using it
 

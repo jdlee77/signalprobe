@@ -151,7 +151,7 @@
 
   // ---------------------------------------------------------------- Map
 
-  let map, layerControl, mapLayers = [], cursor, track, resizeSymbols;
+  let map, layerControl, mapLayers = [], cursor, track, resizeSymbols, baseMaps;
 
   /** Symbol size in pixels for a Strong SIM 1 dot at the current zoom. */
   function symbolBase() {
@@ -161,10 +161,13 @@
 
   function initMap() {
     map = L.map('map', { preferCanvas: false, zoomControl: true });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    // U.S. Geological Survey basemaps: public, no key, and they work from a page opened as a file.
+    // (OpenStreetMap's tile servers refuse pages opened from a file, by their usage policy.)
+    const usgs = (service, label) => L.tileLayer(
+      `https://basemap.nationalmap.gov/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`,
+      { maxNativeZoom: 16, maxZoom: 19, attribution: `${label}: <a href="https://www.usgs.gov/the-national-map">USGS The National Map</a>` });
+    baseMaps = { 'Topo map': usgs('USGSTopo', 'Topo'), 'Aerial imagery': usgs('USGSImageryOnly', 'Imagery') };
+    baseMaps['Topo map'].addTo(map);
     map.setView([44.0, -120.5], 7);   // Oregon
     map.createPane('cursor').style.zIndex = 650;
   }
@@ -175,7 +178,7 @@
     if (layerControl) layerControl.remove();
     if (track) map.removeLayer(track);
     mapLayers = [];
-    layerControl = L.control.layers(null, null, { collapsed: false, position: 'topright' }).addTo(map);
+    layerControl = L.control.layers(baseMaps, null, { collapsed: false, position: 'topright' }).addTo(map);
 
     const path = [];
     m.secs.forEach((s) => { if (s.lat != null) path.push([s.lat, s.lon]); });

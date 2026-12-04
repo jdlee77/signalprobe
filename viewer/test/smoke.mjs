@@ -72,11 +72,12 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 const zipPath = join(out, 'SignalProbe-Smoke-test-drive-20261204-100000.zip');
 writeFileSync(zipPath, zip(makeDrive()));
 
-const browser = await chromium.launch();
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+const browser = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
 const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, timezoneId: 'America/Los_Angeles', deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/tile\.openstreetmap|ERR_|net::/.test(m.text())) errors.push(m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|net::/.test(m.text())) errors.push(m.text()); });
 await page.goto('file://' + join(here, '..', 'dist', 'DriveViewer.html'));
 check(await page.isVisible('#welcome'), 'welcome screen shows');
 
@@ -85,6 +86,9 @@ await page.waitForSelector('#workspace:not([hidden])', { timeout: 30000 });
 check((await page.textContent('.drive-name')) === 'Smoke test drive', 'drive listed by its name');
 
 const layers = await page.$$eval('.leaflet-control-layers-overlays label', (l) => l.map((x) => x.innerText.trim().replace(/\s+\d+$/, '')));
+await page.waitForSelector('.leaflet-tile-loaded', { timeout: 20000 }).catch(() => {});
+const tiles = await page.$$eval('.leaflet-tile-loaded', (t) => t.map((x) => x.src));
+check(tiles.length > 0 && tiles.every((u) => u.startsWith('https://basemap.nationalmap.gov/')), `USGS map tiles load (${tiles.length})`);
 check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite']), 'one map layer per SIM and link type: ' + layers.join(', '));
 check((await page.$$('.leaflet-marker-icon')).length > 50, 'map points drawn');
 
