@@ -83,6 +83,12 @@ class ProbeService : Service() {
     private var satModemNote = "no report yet"
     private var satListener: Any? = null
     @Volatile private var lastCheck: JSONObject? = null
+    /** Live Feed to the TAK server, when the driver turned it on at Start. Runs on its own thread. */
+    private var live: LiveFeed? = null
+    private var liveLink: TakLink? = null
+    private var liveExec: java.util.concurrent.ExecutorService? = null
+    private var homePlmn: Map<Int, String> = emptyMap()
+    private var liveNote: String? = null
     private var tickCount = 0
     private var eventCount = 0
 
@@ -92,7 +98,9 @@ class ProbeService : Service() {
         if (ProbeState.running) return START_STICKY
         startForegroundNow()
         try {
-            begin(intent?.getStringExtra(EXTRA_NAME)?.trim()?.takeIf { it.isNotEmpty() })
+            begin(intent?.getStringExtra(EXTRA_NAME)?.trim()?.takeIf { it.isNotEmpty() },
+                intent?.getIntExtra(EXTRA_LIVE_S, 0) ?: 0,
+                intent?.getStringExtra(EXTRA_PLACEMENT))
         } catch (t: Throwable) {
             ProbeState.status = "Could not start recording: $t"
             stopSelf()
@@ -119,7 +127,7 @@ class ProbeService : Service() {
 
     private var driveName: String? = null
 
-    private fun begin(name: String?) {
+    private fun begin(name: String?, liveSeconds: Int, placement: String?) {
         driveName = name
         ProbeState.running = true
         wake = getSystemService(PowerManager::class.java)
@@ -128,7 +136,7 @@ class ProbeService : Service() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val dir = File(getExternalFilesDir(null), "runs/$stamp").apply { mkdirs() }
         ProbeState.runDir = dir
-        RunMeta(name).save(dir)
+        RunMeta(name, placement = placement).save(dir)
         ticks = File(dir, "ticks.jsonl").bufferedWriter()
         events = File(dir, "events.jsonl").bufferedWriter()
 
@@ -147,6 +155,7 @@ class ProbeService : Service() {
         }
 
         File(dir, "device.json").writeText(deviceInfo(infos).toString(2))
+        startLiveFeed(dir, infos, liveSeconds)
 
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
         lm.registerGnssStatusCallback(mainExecutor, gnssCallback)
@@ -159,6 +168,42 @@ class ProbeService : Service() {
         main.post(tick)
         main.post(dataCheck)
     }
+
+    private fun startLiveFeed(dir: File, infos: List<android.telephony.SubscriptionInfo>, seconds: Int) {
+        if (seconds <= 0) { liveNote = "Live: off"; return }
+        val takDir = File(filesDir, "tak")
+        val config = TakSetup.load(takDir)
+        if (config == null || !config.ready) { liveNote = "Live: off (set up TAK first)"; return }
+        homePlmn = infos.mapNotNull { i -> i.mccString?.let { mcc -> i.simSlotIndex to mcc + i.mncString } }.toMap()
+        val link = TakLink(takDir, config)
+        liveLink = link
+        live = LiveFeed(seconds * 1000L, config.mission, link)
+        liveExec = Executors.newSingleThreadExecutor()
+        event("liveFeed", JSONObject().put("intervalS", seconds).put("server", config.host).put("mission", config.mission))
+        driveLabel = RunMeta.displayName(dir)
+    }
+
+    private var driveLabel = ""
+
+    /** Hands one second to the Live Feed thread. [rec] is not changed after this. */
+    private fun feedLive(rec: JSONObject) {
+        val feed = live ?: return
+        val exec = liveExec ?: return
+        exec.execute {
+            try {
+                val loc = rec.optJSONObject("location") ?: return@execute
+                val points = GeoJsonExport.tickPoints(rec, driveLabel, homePlmn).map { it.third.feature.getJSONObject("properties") }
+                if (points.isNotEmpty()) feed.offer(points, loc.getDouble("lat"), loc.getDouble("lon"), loc.optDouble("accuracyM").takeIf { !it.isNaN() })
+            } catch (t: Throwable) {
+                liveNote = "Live: error ${t.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun liveLine(): String = live?.let { f ->
+        val err = liveLink?.lastError
+        f.status() + (if (err != null && f.status().contains("waiting")) " · $err" else "") + " · ${f.sent} sent"
+    } ?: liveNote ?: "Live: off"
 
     // ---------- Per-SIM watcher ----------
 
@@ -429,6 +474,7 @@ class ProbeService : Service() {
 
             write(ticks, rec)
             tickCount++
+            feedLive(rec)
 
             // Ask for fresh cell info every 5 s (Android rate-limits this; the events log shows by how much).
             if (tickCount % 5 == 0) subs.forEach { it.requestRefresh() }
@@ -443,13 +489,15 @@ class ProbeService : Service() {
                 append("\nSatellite modem: ")
                 append(when (satEnabled) { null -> satModemNote; true -> "ON"; false -> "off" })
                 append("\nHexagon library: ${if (h3 != null) "OK" else "FAILED ($h3Error)"}")
+                append("\n").append(liveLine())
                 val secs = tickCount
                 append("\n\nRecording ${"%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)} · $eventCount modem updates")
             }
             ProbeState.status = text
             if (tickCount % 5 == 0) {
                 getSystemService(NotificationManager::class.java)
-                    .notify(NOTIF_ID, notification(subs.joinToString(" | ") { "SIM ${it.slot + 1}: " + it.headline().lines()[2].trim() }))
+                    .notify(NOTIF_ID, notification(subs.joinToString(" | ") { "SIM ${it.slot + 1}: " + it.headline().lines()[2].trim() } +
+                        (if (live != null) " | " + liveLine().substringBefore(" · ") else "")))
             }
             main.postDelayed(this, 1000L - (SystemClock.elapsedRealtime() - now))
         }
@@ -556,7 +604,8 @@ class ProbeService : Service() {
     override fun onDestroy() {
         if (ProbeState.running) {
             event("stop", JSONObject().put("ticks", tickCount))
-            ProbeState.runDir?.let { try { RunMeta(driveName, tickCount).save(it) } catch (_: Throwable) {} }
+            // Keeps a rename made during the drive, and the placement chosen at Start.
+            ProbeState.runDir?.let { try { RunMeta.load(it).let { m -> m.copy(name = m.name ?: driveName, durationSec = tickCount) }.save(it) } catch (_: Throwable) {} }
             ProbeState.running = false
             main.removeCallbacksAndMessages(null)
             subs.forEach { try { it.stop() } catch (_: Throwable) {} }
@@ -564,6 +613,7 @@ class ProbeService : Service() {
             stopSatelliteWatch()
             try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) } catch (_: Throwable) {}
             try { ticks.close(); events.close() } catch (_: Throwable) {}
+            liveExec?.let { e -> e.execute { liveLink?.close() }; e.shutdown() }
             if (wake.isHeld) wake.release()
             ProbeState.status = "Stopped after ${tickCount / 60} min ${tickCount % 60} s. Tap it under Recordings to export."
         }
@@ -579,8 +629,11 @@ class ProbeService : Service() {
         fun iso(ms: Long): String = synchronized(isoFmt) { isoFmt.format(Date(ms)) }
 
         const val EXTRA_NAME = "name"
-        fun start(ctx: Context, name: String?) =
-            ctx.startForegroundService(Intent(ctx, ProbeService::class.java).putExtra(EXTRA_NAME, name))
+        const val EXTRA_LIVE_S = "liveSeconds"
+        const val EXTRA_PLACEMENT = "placement"
+        fun start(ctx: Context, name: String?, liveSeconds: Int = 0, placement: String? = null) =
+            ctx.startForegroundService(Intent(ctx, ProbeService::class.java).putExtra(EXTRA_NAME, name)
+                .putExtra(EXTRA_LIVE_S, liveSeconds).putExtra(EXTRA_PLACEMENT, placement))
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ProbeService::class.java))
     }
 }

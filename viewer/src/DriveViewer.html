@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Test Viewer</title>
+<!-- Built from viewer/src by viewer/build.mjs. Open this one file in Edge or Chrome; nothing to install.
+     Drive data is read from your Drive Library folder and never leaves this computer. -->
+<style>/*INLINE:vendor/leaflet/leaflet.css*/</style>
+<style>/*INLINE:src/viewer.css*/</style>
+</head>
+<body>
+<header class="bar">
+  <button id="toggle-drives" class="icon" aria-pressed="true" title="Hide the drive list"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="4.5" width="4.5" height="11" fill="currentColor" class="fill"/><line x1="8.5" y1="4" x2="8.5" y2="16" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  <div class="brand">Drive Test Viewer <span class="version">/*VERSION*/</span></div>
+  <div class="actions">
+    <button class="open-folder primary">Open Drive Library folder</button>
+    <button class="open-files">Open drive files</button>
+  </div>
+  <div class="modes" role="tablist" aria-label="View">
+    <button class="mode active" data-mode="drive" role="tab" aria-selected="true">One drive</button>
+    <button class="mode" data-mode="hex" role="tab" aria-selected="false">Hex map</button>
+  </div>
+  <div id="library-name" class="muted"></div>
+  <div class="bar-end">
+    <button id="toggle-details" class="icon" aria-pressed="true" title="Hide the details panel"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="4.5" width="4.5" height="11" fill="currentColor" class="fill"/><line x1="11.5" y1="4" x2="11.5" y2="16" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <button id="settings-button" class="icon" aria-haspopup="dialog" aria-expanded="false" title="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M11.3 1.9l.4 2.2c.5.2 1 .5 1.4.8l2.1-.8 1.3 2.3-1.7 1.4c.1.5.1 1.1 0 1.6l1.7 1.4-1.3 2.3-2.1-.8c-.4.3-.9.6-1.4.8l-.4 2.2H8.7l-.4-2.2c-.5-.2-1-.5-1.4-.8l-2.1.8-1.3-2.3 1.7-1.4a4.6 4.6 0 0 1 0-1.6L3.5 6.4l1.3-2.3 2.1.8c.4-.3.9-.6 1.4-.8l.4-2.2h2.6zM10 7.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z"/></svg></button>
+  </div>
+</header>
+
+<div id="settings" class="settings" role="dialog" aria-label="Settings" hidden>
+  <h2>Settings</h2>
+  <fieldset>
+    <legend>Color theme</legend>
+    <label><input type="radio" name="theme" value="system"> Match Windows</label>
+    <label><input type="radio" name="theme" value="light"> Light</label>
+    <label><input type="radio" name="theme" value="dark"> Dark</label>
+    <label><input type="radio" name="theme" value="contrast"> High contrast</label>
+  </fieldset>
+  <fieldset>
+    <legend>Layout</legend>
+    <label><input type="checkbox" id="show-drives"> Drive list (left)</label>
+    <label><input type="checkbox" id="show-details"> Details panel (right)</label>
+    <label><input type="checkbox" id="show-timeline"> Timeline (bottom)</label>
+    <button id="reset-layout">Reset layout</button>
+  </fieldset>
+  <p class="muted small">Drag the bar above the timeline to make it taller or shorter. Your choices are kept on this computer.</p>
+</div>
+
+<main class="layout">
+  <aside class="drives">
+    <input id="drive-search" type="search" placeholder="Find a drive" aria-label="Find a drive">
+    <label class="list-filter"><input type="checkbox" id="hide-excluded"> Hide excluded drives <span id="hidden-count" class="muted"></span></label>
+    <div id="drive-list" role="list"></div>
+    <p id="library-empty" class="muted">No drives open yet.</p>
+  </aside>
+
+  <section class="center">
+    <div id="welcome" class="welcome">
+      <h1>See a drive second by second</h1>
+      <ol>
+        <li><strong>Open the Drive Library folder</strong> (the shared folder of drive ZIPs), or open one or more drive ZIP files. You can also drop them here.</li>
+        <li>Pick a drive on the left. Its coverage appears on the map, with a signal timeline below.</li>
+        <li>Click a dead zone in the list, the timeline or a map point to see everything the phone recorded at that moment.</li>
+      </ol>
+      <p class="muted">A drive is the ZIP from <em>Share raw data</em> in Signal Probe. Nothing is uploaded: drives are read on this computer and nothing is kept after you close the page.</p>
+      <div class="actions"><button class="open-folder primary">Open Drive Library folder</button><button class="open-files">Open drive files</button></div>
+    </div>
+    <div id="workspace" class="workspace" hidden>
+      <div id="map"></div>
+      <div id="splitter" class="splitter" role="separator" aria-orientation="horizontal" aria-label="Timeline height" tabindex="0"
+           title="Drag to make the timeline taller or shorter. Double-click to hide or show it."><span></span></div>
+      <div class="timeline-wrap">
+        <div class="timeline-head">
+          <span class="muted">Timeline: drag to zoom, double-click to zoom out, click a moment to see it.</span>
+          <button id="zoom-reset" class="link" hidden>Show whole drive</button>
+          <span class="legend-key"><i style="background:#00A651"></i>Strong <i style="background:#FFD600"></i>Fair <i style="background:#FF8C00"></i>Weak <i style="background:#E00000"></i>Degraded <i style="background:#8E24AA"></i>Emergency <i style="background:#000"></i>No service <i style="background:#1A3A8F"></i>Satellite <i style="background:#d4333b"></i>Data check failed</span>
+        </div>
+        <canvas id="timeline"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <aside class="details">
+    <nav class="tabs"><button class="tab active" data-tab="drive">Drive</button><button class="tab" data-tab="second">This moment</button></nav>
+    <div id="summary" class="panel"><p class="muted">Open a drive to see its dead zones and exports.</p></div>
+    <div id="second" class="panel" hidden></div>
+    <div id="hexpanel" class="panel" hidden></div>
+    <div class="map-key">
+      <strong>On the map</strong>: color is whose network carried the phone (magenta T-Mobile, light blue AT&amp;T/FirstNet, red Verizon, gold other, lighter when roaming, white emergency only, black no service). Bigger dots are stronger. SIM 2 is a diamond; a dark blue ring is satellite.
+    </div>
+  </aside>
+</main>
+
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+<input id="file-input" type="file" accept=".zip" multiple hidden>
+<div id="tip" class="tip" hidden></div>
+<div id="busy" class="busy" hidden><div class="spinner"></div><span id="busy-text"></span></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script>/*INLINE:vendor/leaflet/leaflet.js*/</script>
+<script id="h3-js">/*INLINE:vendor/h3-js/h3-js.umd.js*/</script>
+<script id="rules-js">/*INLINE:rules*/</script>
+<script>const Rules = globalThis['signal-probe:rules'].gov.oregon.odem.signalprobe;</script>
+<script>/*INLINE:src/library.js*/</script>
+<script>/*INLINE:src/pointlayer.js*/</script>
+<script>/*INLINE:src/analysis.js*/</script>
+<script>/*INLINE:src/hexlayer.js*/</script>
+<script>/*INLINE:src/viewer.js*/</script>
+</body>
+</html>

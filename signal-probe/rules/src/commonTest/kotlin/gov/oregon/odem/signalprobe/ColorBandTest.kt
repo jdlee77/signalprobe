@@ -1,8 +1,8 @@
 package gov.oregon.odem.signalprobe
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.Test
 
 class ColorBandTest {
     private fun band(lte: Int?, nr: Int? = null, state: Int = ColorBand.STATE_IN_SERVICE) =

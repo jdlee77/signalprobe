@@ -1,15 +1,11 @@
 package gov.oregon.odem.signalprobe
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.util.zip.CRC32
-import java.util.zip.Deflater
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Draws map symbols as 64 px PNG images in plain Kotlin (no Android graphics), so the app and the
- * tests produce the same images. Colors are baked into the images because not every map app
+ * Draws map symbols as 64 px PNG images in plain Kotlin (no Android graphics), so the app, the
+ * tests and the Drive Test Viewer produce the same images. Colors are baked into the images because not every map app
  * honors KML icon tinting.
  */
 object IconArt {
@@ -65,35 +61,26 @@ object IconArt {
 
     /** Minimal PNG writer: 8-bit RGBA, no filtering. */
     private fun encode(argb: IntArray): ByteArray {
-        val raw = ByteArrayOutputStream()
+        val raw = Bytes()
         for (y in 0 until SIZE) {
-            raw.write(0)
+            raw.u8(0)
             for (x in 0 until SIZE) {
                 val p = argb[y * SIZE + x]
-                raw.write(p shr 16 and 0xFF); raw.write(p shr 8 and 0xFF); raw.write(p and 0xFF); raw.write(p ushr 24)
+                raw.u8(p shr 16); raw.u8(p shr 8); raw.u8(p); raw.u8(p ushr 24)
             }
         }
-        val deflater = Deflater(9).apply { setInput(raw.toByteArray()); finish() }
-        val idat = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        while (!deflater.finished()) idat.write(buf, 0, deflater.deflate(buf))
-        deflater.end()
-
-        val out = ByteArrayOutputStream()
-        val data = DataOutputStream(out)
-        data.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10))
-        val ihdr = ByteArrayOutputStream().also { DataOutputStream(it).apply {
-            writeInt(SIZE); writeInt(SIZE); writeByte(8); writeByte(6); writeByte(0); writeByte(0); writeByte(0)
-        } }.toByteArray()
-        chunk(data, "IHDR", ihdr)
-        chunk(data, "IDAT", idat.toByteArray())
-        chunk(data, "IEND", ByteArray(0))
+        val out = Bytes()
+        out.add(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10))
+        val ihdr = Bytes().apply { u32be(SIZE); u32be(SIZE); u8(8); u8(6); u8(0); u8(0); u8(0) }.toByteArray()
+        chunk(out, "IHDR", ihdr)
+        chunk(out, "IDAT", Zlib.compress(raw.toByteArray(), 9))
+        chunk(out, "IEND", ByteArray(0))
         return out.toByteArray()
     }
 
-    private fun chunk(out: DataOutputStream, type: String, body: ByteArray) {
-        val t = type.toByteArray(Charsets.US_ASCII)
-        out.writeInt(body.size); out.write(t); out.write(body)
-        out.writeInt(CRC32().apply { update(t); update(body) }.value.toInt())
+    private fun chunk(out: Bytes, type: String, body: ByteArray) {
+        val t = type.encodeToByteArray()
+        out.u32be(body.size); out.add(t); out.add(body)
+        out.u32be(Crc32.of(t + body).toInt())
     }
 }

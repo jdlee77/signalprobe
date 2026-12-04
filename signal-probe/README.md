@@ -17,7 +17,7 @@ It is not the real app: no map on screen and no ArcGIS. It records, and exports 
 
 ## Install (sideload)
 
-1. Copy `SignalProbe-0.8.2.apk` to the phone, or download it on the phone.
+1. Copy `SignalProbe-0.10.0.apk` to the phone, or download it on the phone.
 2. Tap it. Android asks to allow installs from that app (Files, Chrome, etc.). Allow it.
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
@@ -34,7 +34,7 @@ One loop of 30–60 minutes per phone:
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters"). Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
+When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters") and must choose where the phone is: **Dash mount**, **Seat/console**, **Pocket/bag** or **External antenna** (the last choice is picked already next time). The placement is saved in `meta.json`; the Drive Test Viewer flags Pocket/bag drives. Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
 ## How the map points look (every export)
 
@@ -92,6 +92,27 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 
 **About** (top right) gives a short description of the app, its version, and the credit. The bottom of the main screen also shows "Created by Jon Lee", which opens https://jdlee77.github.io.
 
+## Live Feed to TAK (trial)
+
+Sends coverage to a TAK server while you drive, so people in the **Drive Test** mission watch it being mapped. Drivers don't need ATAK. Viewers follow the one-page guide "See Drive Test Coverage in ATAK".
+
+**Set up the phone once:** tap **TAK** at the top and import the connection package (.zip) your TAK admin made for this phone.
+- If the package includes the phone's certificate, it's ready.
+- If it asks to sign in, enter the phone's TAK username and password once. The server issues the phone its own certificate, and the password is not stored.
+
+Then tap **Send test point** and check that "Signal Probe test point" appears in the mission. It fades after 5 minutes. The mission name can be changed on the same screen (default "Drive Test").
+
+**On a drive:** choose an interval at Start (Off, 15 s, 30 s, 1 min, 5 min).
+- **Live Updates:** each interval, every map layer (each SIM's Cell layer, plus Satellite while connected) sends one point. A lost connection or emergency-only shows as that; otherwise the point shows the median strength.
+- **Changes:** losing service, regaining it, or switching to satellite sends at once, at most once every 5 s per layer.
+- **No signal:** while the phone can't send, nothing is replayed. When it can send again, one Catch-up Update marks where the gap began and how long each status lasted.
+- **How points look:** the network color, labeled with SIM, carrier and strength (e.g. "SIM 1 T-Mobile · Weak"). They carry no driver, phone or vehicle names, and fade after 24 hours.
+- **Status:** the status card and notification show "Live: sent 12 s ago", "Live: waiting for signal (4 min)" or "Live: off".
+
+Replaying the first real drive (70 min, 30 s interval) gave 125 Live Updates and 5 Catch-up Updates, about 100 KB per hour.
+
+**Not in the trial yet:** posting the full TAK package to the mission at Stop, and queueing it when there's no signal (planned for M5b). The sign-in and certificate steps follow the standard TAK server sign-in service and are tested against a stand-in server, not yet against a real TAK server.
+
 ## Satellite (T-Satellite and similar)
 
 Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roams onto the satellite network. Each SIM is checked every second, and every check is recorded:
@@ -105,7 +126,7 @@ Satellite direct-to-cell does not use its own SIM: the regular T-Mobile SIM roam
 
 Rules learned from the first real drive (Samsung, Android 17):
 - **Android's satellite flags come first.** When the phone says it is on a satellite network, that wins, even if other data says 5G. On the drive the flags matched the satellite network code (310 830) exactly.
-- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 28 minutes with the screen off and kept saying 5G while the phone was on satellite.
+- **5G is read from the network registration**, not from the signal report. The signal report froze for up to 35 minutes with the screen off and kept saying 5G while the phone was on satellite.
 - Without the flags, a reading registered on 5G is not satellite.
 - **Names count only on phones older than Android 15.** The SIM's own name is never used: the test phone named its T-Mobile SIM "T-Satellite". Layers are named for the home network (T-Mobile) instead.
 - Satellite signal levels outside Android's 0–4 scale are recorded but treated as unknown.
@@ -131,3 +152,19 @@ Roughly 5–15 MB per hour, depending on how many cells are visible.
 ```
 
 Needs JDK 17+ and the Android SDK (platform 36). Output: `app/build/outputs/apk/debug/app-debug.apk`. Minimum Android 12.
+
+### The coverage rules (`rules/`)
+
+The rules that turn a recording into map points (Service Status, strength levels, Network Color, satellite detection, which signal reading is fresh, thinning) live once in `rules/`, a Kotlin Multiplatform module built for the app and as JavaScript for the Drive Test Viewer (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). The app's exports and Live Feed call it; nothing in `app/` should decide how a point looks.
+
+```bash
+./gradlew :rules:allTests
+```
+
+Runs every rule test on both the JVM and Node.js (Node.js must be installed; the build uses it rather than downloading one). A made-up sample drive must give the same output, word for word, on both. To check a real drive the same way:
+
+```bash
+RUN_DIR=/path/to/20261203-145018 RULES_OUT=/tmp/rules-check ./gradlew :rules:allTests --rerun
+```
+
+then `jvm.json` and `js.json` in `RULES_OUT` must be identical. The viewer's JavaScript library is built with `./gradlew :rules:jsNodeProductionLibraryDistribution` (output in `rules/build/dist/js/productionLibrary/`).

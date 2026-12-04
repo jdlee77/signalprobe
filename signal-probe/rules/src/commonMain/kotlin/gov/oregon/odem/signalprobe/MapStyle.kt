@@ -1,5 +1,7 @@
 package gov.oregon.odem.signalprobe
 
+import kotlin.math.roundToLong
+
 /**
  * How a Reading is drawn on a Reading map (CONTEXT.md: Network Color, Strength Size, Map Layer).
  * Color says whose network carried the Reading; size says how strong it was.
@@ -45,11 +47,13 @@ object MapStyle {
     const val EMERGENCY_HEX = "#FFFFFF"
     const val NO_SERVICE_HEX = "#000000"
 
+    private val IGNORE = RegexOption.IGNORE_CASE
+
     // Discount brands are colored by the network they run on (Mint → T-Mobile, Visible → Verizon, Cricket → AT&T).
     private val byName = listOf(
-        Network.TMOBILE to Regex("(?i)t-?mobile|\\bmetro\\b|\\bmint\\b|sprint|ultra mobile|\\bgoogle fi\\b"),
-        Network.ATT to Regex("(?i)at&t|\\batt\\b|firstnet|cricket"),
-        Network.VERIZON to Regex("(?i)verizon|visible|xfinity|spectrum|total wireless"),
+        Network.TMOBILE to Regex("t-?mobile|\\bmetro\\b|\\bmint\\b|sprint|ultra mobile|\\bgoogle fi\\b", IGNORE),
+        Network.ATT to Regex("at&t|\\batt\\b|firstnet|cricket", IGNORE),
+        Network.VERIZON to Regex("verizon|visible|xfinity|spectrum|total wireless", IGNORE),
     )
     private val tmobilePlmn = setOf("310160", "310200", "310210", "310220", "310230", "310240", "310250", "310260",
         "310270", "310310", "310490", "310660", "310800", "312250")
@@ -129,5 +133,5 @@ object MapStyle {
         )
     }
 
-    private fun round2(x: Double) = Math.round(x * 100) / 100.0
+    private fun round2(x: Double) = (x * 100).roundToLong() / 100.0
 }

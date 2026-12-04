@@ -22,7 +22,7 @@ package gov.oregon.odem.signalprobe
  */
 object Satellite {
 
-    private val namePattern = Regex("(?i)(spacex|starlink|t-?sat|skylo|satellite)")
+    private val namePattern = Regex("spacex|starlink|t-?sat|skylo|satellite", RegexOption.IGNORE_CASE)
 
     /** Returns the first name that looks like a satellite network, or null. */
     fun nameMatch(vararg names: String?): String? = names.firstOrNull { it != null && namePattern.containsMatchIn(it) }
@@ -51,4 +51,9 @@ object Satellite {
 
     /** Android's satellite signal scale is 0-4; anything else is treated as unknown. */
     fun validLevel(level: Int?): Int? = level?.takeIf { it in 0..4 }
+
+    /** Android's satellite signal level in words. */
+    fun levelName(level: Int?) = when (level) {
+        null -> "no report"; 0 -> "none"; 1 -> "poor"; 2 -> "moderate"; 3 -> "good"; 4 -> "great"; else -> "level $level"
+    }
 }

@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     private lateinit var recordingsList: LinearLayout
     /** Name typed at Start, held while Android asks for permissions. */
     private var pendingName: String? = null
+    /** Live Feed interval chosen at Start (0 = off). */
+    private var pendingLive = 0
+    private var pendingPlacement: String? = null
     private var shownRunning: Boolean? = null
 
     private val needed = buildList {
@@ -84,6 +87,9 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
                 text = "About"; setOnClickListener { showAbout() }
+            })
+            addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "TAK"; setOnClickListener { showTak() }
             })
             addView(Button(this@MainActivity, null, android.R.attr.borderlessButtonStyle).apply {
                 text = "Settings"; setOnClickListener { showSettings() }
@@ -294,31 +300,71 @@ class MainActivity : Activity() {
 
     // ---------- Recording ----------
 
-    /** Optional name first, then permissions, then recording. */
+    /** Optional name and the phone's placement first, then permissions, then recording. */
     private fun askNameThenStart() {
         val field = nameField(null)
-        AlertDialog.Builder(this)
+        // Placement is required (CONTEXT.md: Phone Placement). The last one used is picked already.
+        val placements = PhonePlacement.entries
+        val placementGroup = RadioGroup(this).apply {
+            placements.forEachIndexed { i, p -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = p.label }) }
+            PhonePlacement.of(prefs.getString("placement", null))?.let { check(it.ordinal + 1) }
+        }
+        val tak = TakSetup.load(takDir)?.takeIf { it.ready }
+        val choices = LiveFeed.INTERVALS_S
+        val liveGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            choices.forEachIndexed { i, s -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = LiveFeed.intervalLabel(s) }) }
+            val saved = if (tak == null) 0 else prefs.getInt("liveInterval", 30)
+            check(choices.indexOf(saved).coerceAtLeast(0) + 1)
+            isEnabled = tak != null
+            for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
+        }
+        val liveHint = TextView(this).apply {
+            textSize = 13f; alpha = 0.7f
+            text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
+                else "Coverage is visible to everyone on the TAK server's ${tak.mission} mission. Name the route, not people."
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(field)
+            addView(sectionLabel("WHERE IS THE PHONE?"), spaced(20))
+            addView(placementGroup, spaced(4))
+            addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
+            addView(liveGroup, spaced(4))
+            addView(liveHint, spaced(4))
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Name this drive")
-            .setMessage("Optional. You can rename it later.")
-            .setView(padded(field))
-            .setPositiveButton("Start recording") { _, _ ->
-                pendingName = field.text.toString().trim().ifEmpty { null }
-                start()
-            }
+            .setMessage("The name is optional; you can rename it later.")
+            .setView(ScrollView(this).apply { addView(padded(body)) })
+            .setPositiveButton("Start recording", null)
             .setNegativeButton("Cancel", null)
             .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val picked = placements.getOrNull(placementGroup.checkedRadioButtonId - 1)
+            if (picked == null) { toast("Choose where the phone is before starting."); return@setOnClickListener }
+            pendingName = field.text.toString().trim().ifEmpty { null }
+            pendingPlacement = picked.label
+            pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
+            prefs.edit().putString("placement", picked.label).apply {
+                if (tak != null) putInt("liveInterval", pendingLive)
+            }.apply()
+            dialog.dismiss()
+            start()
+        }
     }
 
     private fun start() {
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
-        ProbeService.start(this, pendingName)
+        ProbeService.start(this, pendingName, pendingLive, pendingPlacement)
         shownRunning = null
         ui.postDelayed({ refreshRecordings() }, 1500)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 1) return   // 2 = location for the TAK test point only
         val core = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_PHONE_STATE)
         if (core.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start()
         else Toast.makeText(this, "Signal Probe needs precise location and phone permissions to read signal.", Toast.LENGTH_LONG).show()
@@ -371,6 +417,144 @@ class MainActivity : Activity() {
     // ---------- Settings ----------
 
     private val prefs get() = getSharedPreferences("settings", MODE_PRIVATE)
+
+    // ---------- TAK server setup (Live Feed) ----------
+
+    private val takDir get() = File(filesDir, "tak")
+
+    private fun showTak() {
+        val c = TakSetup.load(takDir)
+        val info = TextView(this).apply {
+            textSize = 15f; setLineSpacing(0f, 1.15f)
+            text = when {
+                c == null -> "Not set up.\n\nImport the TAK connection package your TAK admin sent for this phone (a .zip). Drivers don't need ATAK."
+                !c.ready -> "Server: ${c.description} (${c.host})\n\nThis package needs the phone's TAK username and password once, to get its certificate."
+                else -> "Server: ${c.description} (${c.host}:${c.port})\n" +
+                    "Account: ${c.account ?: "from the package"}\nMission: ${c.mission}\n\n" +
+                    "Tap Send test point to check that this phone can reach the mission."
+            }
+        }
+        val mission = EditText(this).apply {
+            setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
+            isEnabled = c != null
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(info)
+            if (c != null) { addView(sectionLabel("MISSION NAME"), spaced(16)); addView(mission, spaced(4)) }
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Connect to TAK")
+            .setView(padded(body))
+            .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Send test point", null)
+            .setNeutralButton(if (c == null) "Close" else "Import new package", null)
+            .setNegativeButton(if (c == null) null else "Remove", null)
+            .create()
+        fun saveMission(): TakConfig? = c?.let { old ->
+            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            old.copy(mission = m).also { if (m != old.mission) TakSetup.save(takDir, it) }
+        }
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val cfg = saveMission()
+                d.dismiss()
+                when {
+                    cfg == null -> pickPackage()
+                    !cfg.ready -> askEnrollment(cfg)
+                    else -> sendTestPoint(cfg)
+                }
+            }
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                saveMission(); d.dismiss(); if (c != null) pickPackage()
+            }
+            d.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+                d.dismiss()
+                AlertDialog.Builder(this).setTitle("Remove the TAK setup?")
+                    .setMessage("This phone stops sending live coverage until a package is imported again.")
+                    .setPositiveButton("Remove") { _, _ -> TakSetup.remove(takDir); toast("TAK setup removed.") }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }
+        d.show()
+    }
+
+    private fun pickPackage() {
+        if (ProbeState.running) { toast("Stop recording before changing the TAK setup."); return }
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        try { startActivityForResult(i, PICK_TAK) } catch (_: ActivityNotFoundException) { toast("No file picker on this phone.") }
+    }
+
+    @Deprecated("Activity result API needs AndroidX; this app has none.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != PICK_TAK || resultCode != RESULT_OK || uri == null) return
+        background("Reading the package…", {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw TakSetupException("Could not read that file.")
+            TakSetup.importPackage(bytes, takDir)
+        }) { cfg ->
+            if (cfg.ready) { toast("TAK setup imported."); showTak() } else askEnrollment(cfg)
+        }
+    }
+
+    private fun askEnrollment(c: TakConfig) {
+        val user = EditText(this).apply { setSingleLine(); hint = "TAK username" }
+        val pass = EditText(this).apply {
+            setSingleLine(); hint = "Password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(user); addView(pass, spaced(8)) }
+        AlertDialog.Builder(this)
+            .setTitle("Sign in to ${c.description}")
+            .setMessage("Once only. The password is not stored: the server gives this phone its own certificate.")
+            .setView(padded(body))
+            .setPositiveButton("Sign in") { _, _ ->
+                val u = user.text.toString().trim(); val p = pass.text.toString()
+                background("Signing in…", { TakSetup.enroll(takDir, c, u, p) }) { toast("Signed in. This phone is set up for TAK."); showTak() }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun sendTestPoint(c: TakConfig) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2); toast("Allow location, then try again."); return
+        }
+        val lm = getSystemService(android.location.LocationManager::class.java)
+        val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+            ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+            ?: run { toast("No location yet. Go outside or start a recording for a minute, then try again."); return }
+        background("Sending a test point…", {
+            val link = TakLink(takDir, c)
+            val ok = link.send(LiveFeed.testPoint(c.mission, loc.latitude, loc.longitude).xml())
+            link.close()
+            if (!ok) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
+        }) {
+            AlertDialog.Builder(this).setTitle("Test point sent")
+                .setMessage("Check the ${c.mission} mission in ATAK for \"Signal Probe test point\" at this phone's location. It fades after 5 minutes.")
+                .setPositiveButton("OK", null).show()
+        }
+    }
+
+    /** Runs [work] off the main thread with a small progress note, then [done] on success or an error dialog. */
+    private fun <T> background(note: String, work: () -> T, done: (T) -> Unit) {
+        val wait = AlertDialog.Builder(this).setMessage(note).setCancelable(false).show()
+        Thread {
+            val result = runCatching(work)
+            ui.post {
+                wait.dismiss()
+                result.onSuccess(done).onFailure { e ->
+                    AlertDialog.Builder(this).setTitle("TAK setup")
+                        .setMessage(if (e is TakSetupException) e.message else "Something went wrong: ${e.javaClass.simpleName}")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
     private fun showSettings() {
         val themes = listOf("Match phone setting", "Light", "Dark")
@@ -486,6 +670,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val PICK_TAK = 42
         private val GREEN = Color.parseColor("#2E7D32")
         private val RED = Color.parseColor("#C62828")
     }

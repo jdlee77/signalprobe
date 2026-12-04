@@ -11,8 +11,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.8.2"
+        versionCode = 14
+        versionName = "0.10.0"
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.
@@ -35,6 +35,8 @@ dependencies {
     // Uber H3 hexagons. Bundles native libraries for android-arm and android-arm64.
     // The probe checks whether they load on real phones.
     implementation("com.uber:h3:4.5.1")
+    // The coverage rules, shared with the Drive Test Viewer (docs/adr/0005).
+    implementation(project(":rules"))
 }
 
 val h3Native: Configuration by configurations.creating { isTransitive = false }
