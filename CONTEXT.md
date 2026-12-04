@@ -9,8 +9,11 @@ One collection run, from pressing Start to pressing Stop. Records who drove, whi
 _Not:_ "session", "trip", "run".
 
 **Excluded Drive**
-A Drive an admin has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. Reversible.
+A Drive marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. The mark is a note kept beside the Drive's file in the Drive Library, so everyone sees it and removing the note reverses it.
 _Not:_ "deleted".
+
+**Quality Flag**
+A warning the Drive Test Viewer raises about a Drive that may be untrustworthy (poor or jumping GPS, many stale signal values, Pocket/bag placement, very short). A flag only suggests; a person decides whether the Drive becomes an Excluded Drive.
 
 **Vehicle**
 An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description. Links a vehicle's Phone Drives to its Router Drives.
@@ -51,6 +54,9 @@ A small periodic test (every ~30 s) of whether data actually gets through, recor
 **Map Layer**
 The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
 _Not:_ "overlay" (that is what a map app calls an imported file).
+
+**Drive Library**
+The shared folder holding every Drive's raw data file, one per Drive, kept where ODEM staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
 
 ## Live
 
