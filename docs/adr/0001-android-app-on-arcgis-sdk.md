@@ -4,5 +4,5 @@ Signal metrics (RSRP, RSRQ, SINR) are only readable through Android's telephony 
 
 ## Considered Options
 
-- **ATAK plugin** — strong fit, live sharing over a TAK server, and a signing path exists through the TAK Product Center. Set aside, not rejected: it remains the route if live shared awareness becomes the priority.
+- **ATAK plugin** — strong fit, live sharing over a TAK server, and a signing path exists through the TAK Product Center. Set aside, not rejected: it remained the route if live shared awareness became the priority. When it did, the app connected to the TAK server directly instead (ADR 0004).
 - **iPhone app** — can only log position, network type (LTE/5G), and data checks; no signal numbers. iPhone users are covered by vehicle Router data instead.
