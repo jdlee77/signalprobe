@@ -30,13 +30,14 @@ For the drive you picked:
 **Hex map** (top bar) shows every drive in the library at once, on hexagons, for one SIM carrier and link type at a time (`docs/adr/0003`):
 
 - **Road Hex** (H3 resolution 10, about 130 m) or **Town Hex** (resolution 11, about 50 m), the same hex IDs the phone records.
-- Each hex is colored by its **median** or its **worst 10%** reading. No service and emergency only count as the worst value, so a dead spot is black. Hexes with little data are **Low Confidence**: by default fewer than 5 readings or fewer than 2 drives. They keep their full color with a dashed outline.
+- Each hex is colored by its **median** or its **worst 10%** reading. No service and emergency only count as the worst value, so a dead spot is black. Hexes with little data are **Low Confidence**: by default fewer than 5 readings (at least 10 m apart) or fewer than 2 drives. They keep their full color with a dashed outline.
 - Hexes are grouped by the SIM's own carrier, so roaming counts toward it, and FirstNet stays separate from AT&T.
 - **Months** (with season shortcuts) show a stretch of time, to see coverage get better or worse, for example after a new tower or an outage.
 - **Phone placement**: handheld drives (Dash mount, Seat/console, Not recorded) by default. External antenna and Pocket/bag can be added.
 - **Include stale readings**: stale numbers (repeated from earlier, often from somewhere else) are left out of the median and worst 10% unless this is on.
 - Zoomed out, every hex is drawn at least 10 pixels across from its center, with no outlines, and the worst hexes on top, so a long route stays readable and a dead spot is never hidden.
 - Click a hex for its numbers: median, worst 10%, readings, drives, months, and No service, stale and roaming shares.
+- **Reading Spacing** (issue #14): a reading counts on the hex maps only once the vehicle has moved this far since that SIM's last counted reading: Off, 5, 10 (standard), 25 or 50 m. A stop at a light or in traffic counts once instead of once a second, and GPS wander while parked doesn't count as moving. Losing or regaining service, satellite coming on and roaming onto another network always count. Every spacing is worked out when a drive is first read, so switching is instant; the drive's file keeps every second. The rule is `HexSummary.tally` in the shared rules; the exports' READMEs state the spacing used, and Low Confidence counts only the readings that count. The single-drive dot map already keeps one dot per 50 m (plus every change of color or size), as the phone's exports do.
 - **Low Confidence** settings: the thresholds (readings and drives) and how those hexes look (full color with a dashed outline, hatched, faded or hidden). "One drive is enough (after a disaster)" sets 3 readings and 1 drive, so a single drive colors every hex it crossed; "Standard" puts back 5 and 2; "Off" marks nothing. The choices are kept in the browser and used in the exports' `lowConfidence` column.
 - Excluded drives are always left out.
 - **Hex Summaries, all drives** saves a ZIP of Road Hex and Town Hex files as GeoJSON and CSV, one row per hex, carrier, link type, month and placement, with a README. They hold no times, people or vehicles. **This map** saves just the hexes on screen as GeoJSON.
@@ -87,7 +88,7 @@ This checks quality control with a made-up two-drive library: the flags, excludi
 node viewer/test/hex.mjs
 ```
 
-This checks the hex map with a made-up four-drive library on one road: colors, Low Confidence, a dead spot, stale readings, the month and placement filters, clicking a hex, both exports, and that an excluded drive never shows.
+This checks the hex map with a made-up four-drive library on one road: colors, Low Confidence, Reading Spacing, a dead spot, stale readings, the month and placement filters, clicking a hex, both exports, and that an excluded drive never shows.
 
 ```bash
 node viewer/test/change.mjs

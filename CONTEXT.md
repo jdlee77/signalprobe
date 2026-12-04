@@ -117,7 +117,11 @@ A fixed H3 hexagon cell. Every Reading carries its Hex ID at two sizes: **Road H
 Aggregated signal for one Hex, per Source, Radio/carrier, Link Type, and calendar month. Holds the **median** and **worst 10%** of the Signal Metric. Contains no times, people, or vehicles, so it may be shared outside ODEM; raw Readings and Drives stay internal.
 
 **Low Confidence**
-A Hex Summary built from fewer than 5 Readings or fewer than 2 Drives.
+A Hex Summary built from fewer than 5 Readings (counted after Reading Spacing) or fewer than 2 Drives.
+
+**Reading Spacing**
+The shortest distance between Readings counted on a Hex map. A Reading closer than this to its Radio's last counted one is left out, so a stop at a light or in traffic counts once, not once a second. Distance adds up only while the GPS says the vehicle is moving, so a parked phone's GPS wander doesn't count. A Reading where the service changed (to or from No Service, satellite, or another carrier's network) always counts. The Drive's file keeps every Reading. Default 10 m; can be turned off.
+_Not:_ "sample rate", "resampling", "decimation".
 
 **Season**
 A display grouping of months (default: Winter Dec–Feb, Spring Mar–May, Summer Jun–Aug, Fall Sep–Nov). Not stored; any grouping can be built from months.

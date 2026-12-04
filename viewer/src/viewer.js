@@ -955,7 +955,7 @@
     size: hexState.size, carrier: hexState.carrier, link: hexState.link, months: hexState.months,
     placements: hexState.placements, includeStale: hexState.includeStale,
     before: hexState.before, after: hexState.after, stat: hexState.stat,
-    minReadings: prefs.hexMinReadings, minDrives: prefs.hexMinDrives,
+    minReadings: prefs.hexMinReadings, minDrives: prefs.hexMinDrives, spacing: prefs.hexSpacing,
   });
 
   // How Low Confidence hexes look: full color with a dashed outline, hatched, faded or hidden.
@@ -969,7 +969,14 @@
       default: return { alpha, dashed: true };
     }
   }
-  const lowRule = () => `fewer than ${prefs.hexMinReadings} reading${prefs.hexMinReadings === 1 ? '' : 's'} or ${prefs.hexMinDrives} drive${prefs.hexMinDrives === 1 ? '' : 's'}`;
+  const lowRule = () => `fewer than ${prefs.hexMinReadings} reading${prefs.hexMinReadings === 1 ? '' : 's'}${prefs.hexSpacing ? ` (at least ${prefs.hexSpacing} m apart)` : ''} or ${prefs.hexMinDrives} drive${prefs.hexMinDrives === 1 ? '' : 's'}`;
+
+  // Reading Spacing (issue #14): a reading counts on the hex maps only once the vehicle has moved this
+  // far since the last counted one, so a stop at a light can't pile up readings. Kept for next time.
+  const SPACINGS = [[0, 'Off (every second)'], [5, '5 m'], [10, '10 m (standard)'], [25, '25 m'], [50, '50 m']];
+  const spacingRule = () => prefs.hexSpacing
+    ? `a reading counts only after the vehicle has moved ${prefs.hexSpacing} m since the last counted one (GPS wander while stopped does not count), so a long stop counts once; a change of service (to or from no service, satellite, or another carrier's network) always counts`
+    : 'off: every recorded second counts, moving or stopped';
   const lowOff = () => prefs.hexMinReadings <= 1 && prefs.hexMinDrives <= 1;
   const changeView = () => hexState.view === 'change';
   const compareView = () => hexState.view === 'compare';
@@ -1198,6 +1205,11 @@
     const preset = (text, readings, drives) => el('button', { class: 'chip-button', text,
       onclick: () => { setPref({ hexMinReadings: readings, hexMinDrives: drives }); syncHexControls(); change({}); } });
     return [
+      el('div', { class: 'field-label', text: 'Reading Spacing' }),
+      el('div', { class: 'low-rule' }, 'Count a reading every ',
+        el('select', { id: 'hex-spacing', onchange: (e) => { setPref({ hexSpacing: Number(e.target.value) }); change({}); } },
+          ...SPACINGS.map(([v, label]) => el('option', { value: String(v), text: label })))),
+      el('p', { class: 'muted small', text: 'Stops at lights and in traffic count once, not once a second. Losing or regaining service always counts. Highway driving is unchanged up to 25 m.' }),
       el('div', { class: 'field-label', text: 'Low Confidence' }),
       el('div', { class: 'seasons' },
         preset('One drive is enough (after a disaster)', 3, 1),
@@ -1205,7 +1217,7 @@
         preset('Off', 1, 1)),
       el('div', { class: 'low-rule' }, 'Fewer than ',
         pick('hex-min-readings', 'hexMinReadings', [[1, '1 (off)'], [3, '3'], [5, '5'], [10, '10'], [30, '30']]),
-        ' readings (seconds) or ',
+        ' readings or ',
         pick('hex-min-drives', 'hexMinDrives', [[1, '1 (off)'], [2, '2'], [3, '3'], [5, '5']]),
         ' drives'),
       el('div', { class: 'field-label', text: 'Show Low Confidence hexes' }),
@@ -1228,6 +1240,7 @@
     if ($('#hex-onesided')) $('#hex-onesided').checked = hexState.showOneSided;
     for (const i of document.querySelectorAll('#hex-placements input')) i.checked = hexState.placements.includes(i.value);
     $('#hex-stale').checked = hexState.includeStale;
+    $('#hex-spacing').value = String(prefs.hexSpacing);
     $('#hex-min-readings').value = String(prefs.hexMinReadings);
     $('#hex-min-drives').value = String(prefs.hexMinDrives);
     for (const r of document.querySelectorAll('input[name=hex-low-style]')) r.checked = r.value === prefs.hexLowStyle;
@@ -1289,7 +1302,7 @@
     if (!x) { box.append(el('p', { class: 'muted', text: 'No readings in this hex with these choices.' })); return; }
     if (changeView()) {
       const unit = hexState.link === 'Satellite' ? ' level' : ' dB';
-      const side = (p) => p ? `${p.t} · ${p.n} s from ${p.d} drive${p.d === 1 ? '' : 's'} · ${p.ns}% no service` : 'Not driven';
+      const side = (p) => p ? `${p.t} · ${p.n} readings from ${p.d} drive${p.d === 1 ? '' : 's'} · ${p.ns}% no service` : 'Not driven';
       box.append(kv([
         ['Change', x.t + (x.dl != null ? ` (${x.dl > 0 ? '+' : ''}${x.dl}${unit})` : '')],
         ['Before', side(x.b)],
@@ -1304,7 +1317,7 @@
     box.append(kv([
       ['Median', x.mt],
       ['Worst 10%', x.wt],
-      ['Readings', `${x.n} seconds from ${x.d} drive${x.d === 1 ? '' : 's'}`],
+      ['Readings', `${x.n} from ${x.d} drive${x.d === 1 ? '' : 's'}${prefs.hexSpacing ? ` (one per ${prefs.hexSpacing} m)` : ' (one per second)'}`],
       ['Months', x.mo.map(monthName).join(', ')],
       ['No service', `${x.ns}% of the time`],
       ['Stale', `${x.st}% (${hexState.includeStale ? 'included' : 'left out of median and worst 10%'})`],
@@ -1335,8 +1348,11 @@ One row per hex, SIM carrier, link type, month and phone placement. Road Hex fil
 resolution 10 (about 130 m across), Town Hex files resolution 11 (about 50 m). Excluded drives
 are left out. Each file comes as GeoJSON (hexagon shapes, for ArcGIS or CalTopo) and CSV.
 
-readings        seconds recorded in the hex          drives       drives that passed through it
+readings        readings counted in the hex (see Reading Spacing)
+drives          drives that passed through it
 lowConfidence   fewer than 5 readings or 2 drives
+
+Reading Spacing: SPACING_RULE.
 medianValue     median signal (dBm, or satellite level 0-4); empty when it is No service
 worst10Value    the value 10% of readings were at or below
 median, worst10 the same in words, e.g. "Fair, -98 dBm" or "No service"
@@ -1350,7 +1366,8 @@ medianWithStale, worst10WithStale  the same with stale numbers included
   async function exportHexSummaries() {
     setBusy('Making Hex Summaries…');
     try {
-      const bytes = await Analysis.exportZip(excludedIds(), HEX_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)'), prefs.hexMinReadings, prefs.hexMinDrives);
+      const readme = HEX_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)').replace('SPACING_RULE', spacingRule());
+      const bytes = await Analysis.exportZip(excludedIds(), readme, prefs.hexMinReadings, prefs.hexMinDrives, prefs.hexSpacing);
       const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
       const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       saveBlob(blob, `DriveTest-HexSummaries-${day}.zip`);
@@ -1385,6 +1402,8 @@ changeValue     after minus before, in dB (or satellite levels)
 beforeValue, afterValue, before, after   each period's statistic, as a number and in words
 beforeNoServicePct, afterNoServicePct, noServiceChangePts   share of time with no service
 lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
+
+Reading Spacing: SPACING_RULE.
 `;
 
   async function exportChangeMap() {
@@ -1394,7 +1413,7 @@ lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
       const name = ['ChangeMap', hexState.carrier, hexState.link, hexState.size === 'road' ? 'RoadHex' : 'TownHex',
         (hexState.before || []).join('+') || 'none', 'to', (hexState.after || []).join('+') || 'none']
         .map((p) => p.replace(/[^A-Za-z0-9+]+/g, '-')).join('-');
-      const bytes = await Analysis.changeZip(hexQuery(), excludedIds(), name, CHANGE_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)'));
+      const bytes = await Analysis.changeZip(hexQuery(), excludedIds(), name, CHANGE_README.replace('fewer than 5 readings or 2 drives', lowRule() + ' (as chosen in the viewer)').replace('SPACING_RULE', spacingRule()));
       const blob = await Library.compressZip(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length));
       saveBlob(blob, name + '.zip');
     } catch (err) { toast('Could not make the change map: ' + (err.message || err)); }
@@ -1413,7 +1432,7 @@ lowConfidence   either period had fewer than 5 readings or 2 drives in the hex
 
   const PREFS_KEY = 'driveTestViewer.prefs';
   const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null, hideExcluded: true, reviewer: '',
-    hexMinReadings: 5, hexMinDrives: 2, hexLowStyle: 'outline' };
+    hexMinReadings: 5, hexMinDrives: 2, hexLowStyle: 'outline', hexSpacing: 10 };
   let prefs = { ...DEFAULT_PREFS };
   const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 

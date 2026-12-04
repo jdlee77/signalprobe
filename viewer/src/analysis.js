@@ -79,7 +79,7 @@ const Analysis = (() => {
         exportZip: (m) => {
           const names = [], texts = [];
           for (const [size, label] of [['road', 'RoadHex'], ['town', 'TownHex']]) {
-            const files = library.exportFiles(size, m.excluded, shapes(JSON.parse(library.exportHexIds(size, m.excluded))), m.minReadings, m.minDrives);
+            const files = library.exportFiles(size, m.excluded, shapes(JSON.parse(library.exportHexIds(size, m.excluded))), m.minReadings, m.minDrives, m.spacing);
             names.push('HexSummary-' + label + '.geojson', 'HexSummary-' + label + '.csv');
             texts.push(files[0], files[1]);
           }
@@ -184,7 +184,7 @@ const Analysis = (() => {
     mapGeoJson: (query, excluded) => ask('mapGeoJson', { query: JSON.stringify(query), excluded: JSON.stringify(excluded) }),
     changes: (query, excluded) => ask('changes', { query: JSON.stringify(query), excluded: JSON.stringify(excluded) }).then(JSON.parse),
     changeZip: (query, excluded, name, readme) => ask('changeZip', { query: JSON.stringify(query), excluded: JSON.stringify(excluded), name, readme }),
-    exportZip: (excluded, readme, minReadings, minDrives) => ask('exportZip', { excluded: JSON.stringify(excluded), readme, minReadings, minDrives }),
+    exportZip: (excluded, readme, minReadings, minDrives, spacing) => ask('exportZip', { excluded: JSON.stringify(excluded), readme, minReadings, minDrives, spacing }),
   };
 })();
 

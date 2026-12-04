@@ -22,7 +22,7 @@ class HexChangeTest {
             (0 until n).map { tick("$month-04T18:00:0$it.000Z", hex, v, noService = v == null) }
         }, home))
 
-    private val q = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false)
+    private val q = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, spacing = 0)
 
     private fun kinds(drives: List<HexSummary.DriveTallies>) =
         HexChange.compare(drives, q, setOf("2026-11"), setOf("2026-12"), worst = false).associate { it.hex to it.kind }
