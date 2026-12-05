@@ -76,6 +76,9 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 }, timezoneId: 'America/Los_Angeles', acceptDownloads: true });
+// The onboarding tour opens on a first visit; this test is about other things, so mark it seen.
+const SKIP_TOUR = () => { try { const k = 'driveTestViewer.prefs'; const p = JSON.parse(localStorage.getItem(k) || '{}'); if (p.tourSeen === undefined) localStorage.setItem(k, JSON.stringify({ ...p, tourSeen: true })); } catch (_) {} };
+await context.addInitScript(SKIP_TOUR);
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

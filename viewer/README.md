@@ -24,6 +24,7 @@ For the drive you picked:
 - **Excluding a drive**: a drive test lead can exclude a drive (with a reason, details and their name) or include it again. The decision is saved as `<drive>.review.json` beside the drive's file, so everyone sees it once OneDrive syncs (`docs/adr/0006`). This needs the library opened with "Open Drive Library folder" in Edge or Chrome and edit rights on the folder. Excluded drives are hidden from the list unless "Hide excluded drives" is unchecked.
 - **More map room**: the buttons at the top left and top right close the drive list and the details panel. Drag the bar above the timeline to make it taller or shorter; double-click it to hide or show the timeline.
 - **Settings** (gear, top right): color theme (Match Windows, Light, Dark or High contrast) and which panels show. Coverage colors never change with the theme, so they always match the exports. Choices are kept in the browser for the next visit.
+- **Onboarding tour**: four short cards (open your drives, read one drive, hex map, what to trust), each with a quote. It opens the first time the viewer is used on a computer. "Don't show this again" is ticked by default; Settings › **Show the tour** brings it back. It follows the color theme.
 
 ### Hex map
 

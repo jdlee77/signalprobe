@@ -1438,7 +1438,7 @@ Reading Spacing: SPACING_RULE.
 
   const PREFS_KEY = 'driveTestViewer.prefs';
   const DEFAULT_PREFS = { theme: 'system', drives: true, details: true, timeline: true, timelineHeight: null, hideExcluded: true, reviewer: '',
-    hexMinReadings: 5, hexMinDrives: 2, hexLowStyle: 'outline', hexSpacing: 10 };
+    hexMinReadings: 5, hexMinDrives: 2, hexLowStyle: 'outline', hexSpacing: 10, tourSeen: false };
   let prefs = { ...DEFAULT_PREFS };
   const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
@@ -1550,12 +1550,63 @@ Reading Spacing: SPACING_RULE.
     if (darkQuery) darkQuery.addEventListener('change', () => { if (prefs.theme === 'system') applyTheme(); });
   }
 
+  // ---------------------------------------------------------------- Onboarding tour
+  // Four steps, each with a quote (design: style board option C). Shown the first time the viewer
+  // opens on a computer; "Don't show this again" (ticked by default) keeps it closed after that, and
+  // Settings › Show the tour brings it back. It follows the color theme.
+
+  let tourStep = 1;
+  let tourReturn = null;   // what had focus before the tour opened
+
+  function showTourStep(n) {
+    tourStep = Math.min(4, Math.max(1, n));
+    for (const sec of document.querySelectorAll('.tour-step')) sec.hidden = Number(sec.dataset.step) !== tourStep;
+    $('#tour-step-no').textContent = String(tourStep);
+    [...document.querySelectorAll('.tour-dots i')].forEach((d, i) => d.classList.toggle('on', i + 1 === tourStep));
+    $('.tour-back').hidden = tourStep === 1;
+    $('.tour-next').textContent = tourStep === 4 ? 'Get started' : 'Next';
+  }
+
+  function openTour() {
+    tourReturn = document.activeElement;
+    $('#tour-dont-show').checked = true;
+    showTourStep(1);
+    $('#tour').hidden = false;
+    $('.tour-next').focus();
+  }
+
+  function closeTour() {
+    if ($('#tour').hidden) return;
+    $('#tour').hidden = true;
+    setPref({ tourSeen: $('#tour-dont-show').checked });
+    if (tourReturn && tourReturn.focus && document.contains(tourReturn)) tourReturn.focus();
+  }
+
+  function initTour() {
+    $('.tour-next').addEventListener('click', () => (tourStep === 4 ? closeTour() : showTourStep(tourStep + 1)));
+    $('.tour-back').addEventListener('click', () => showTourStep(tourStep - 1));
+    $('.tour-close').addEventListener('click', closeTour);
+    $('.tour-skip').addEventListener('click', closeTour);
+    $('#tour').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeTour(); return; }
+      if (e.key !== 'Tab') return;
+      // Keep Tab inside the tour while it is open.
+      const f = [...$('#tour').querySelectorAll('button, input')].filter((x) => !x.hidden && x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    $('#show-tour').addEventListener('click', () => { $('#settings').hidden = true; $('#settings-button').setAttribute('aria-expanded', 'false'); openTour(); });
+    if (!prefs.tourSeen) openTour();
+  }
+
   function initLayout() {
     loadPrefs();
     applyTheme();
     initSettings();
     initSplitter();
     applyLayout();
+    initTour();
   }
 
   function init() {
@@ -1580,6 +1631,6 @@ Reading Spacing: SPACING_RULE.
   }
 
   // For tests and the browser console.
-  window.DriveViewer = { state, openDrive, select, addFiles, openFolder, setMode, hex: hexState, get map() { return map; } };
+  window.DriveViewer = { state, openDrive, select, addFiles, openFolder, setMode, openTour, hex: hexState, get map() { return map; } };
   init();
 })();
