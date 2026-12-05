@@ -58,6 +58,9 @@ writeFileSync(zipPath, zip(makeDrive(hours)));
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 const browser = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
 const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, timezoneId: 'America/Los_Angeles', deviceScaleFactor: 1 });
+// The onboarding tour opens on a first visit; this test is about other things, so mark it seen.
+const SKIP_TOUR = () => { try { const k = 'driveTestViewer.prefs'; const p = JSON.parse(localStorage.getItem(k) || '{}'); if (p.tourSeen === undefined) localStorage.setItem(k, JSON.stringify({ ...p, tourSeen: true })); } catch (_) {} };
+await page.addInitScript(SKIP_TOUR);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto('file://' + join(here, '..', 'dist', 'DriveViewer.html'));

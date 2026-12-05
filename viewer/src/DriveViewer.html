@@ -44,7 +44,74 @@
     <label><input type="checkbox" id="show-timeline"> Timeline (bottom)</label>
     <button id="reset-layout">Reset layout</button>
   </fieldset>
+  <button id="show-tour">Show the tour</button>
   <p class="muted small">Drag the bar above the timeline to make it taller or shorter. Your choices are kept on this computer.</p>
+</div>
+
+<!-- Onboarding tour: shown once per computer (Settings › Show the tour brings it back). -->
+<div id="tour" class="tour-veil" hidden>
+  <div class="tour" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div class="tour-stripe" aria-hidden="true"><i style="background:#00A651"></i><i style="background:#FFD600"></i><i style="background:#FF8C00"></i><i style="background:#E00000"></i><i class="tour-stripe-ns"></i><i style="background:#1A3A8F"></i></div>
+    <div class="tour-body">
+      <div class="tour-head">
+        <div>
+          <p class="tour-kicker">Step <span id="tour-step-no">1</span> of 4</p>
+          <h2 id="tour-title">Welcome to the Drive Test Viewer</h2>
+        </div>
+        <button type="button" class="tour-close icon" aria-label="Close the tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      </div>
+
+      <section class="tour-step" data-step="1">
+        <span class="tour-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <div class="tour-text">
+          <h3>Open your drives</h3>
+          <p>Open the Drive Library folder, the shared folder of drive ZIPs, or drop drive ZIPs anywhere on the page.</p>
+          <p class="muted">Nothing is uploaded. Drives are read on this computer.</p>
+          <figure class="tour-quote"><blockquote>“Meten is Weten”</blockquote><figcaption>To measure is to know · Dutch Engineer</figcaption></figure>
+        </div>
+      </section>
+      <section class="tour-step" data-step="2" hidden>
+        <span class="tour-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 5-7 4 5"/><path d="M3 21h18"/></svg></span>
+        <div class="tour-text">
+          <h3>Read one drive</h3>
+          <p>Pick a drive to see its coverage on the map, with a signal timeline below.</p>
+          <p class="muted">Click a dead zone, a map point or the timeline to see everything the phone recorded at that moment.</p>
+          <figure class="tour-quote"><blockquote>“The map is not the territory.”</blockquote><figcaption>Alfred Korzybski</figcaption></figure>
+        </div>
+      </section>
+      <section class="tour-step" data-step="3" hidden>
+        <span class="tour-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z"/><path d="M12 11l8-4.5M12 11v9M12 11L4 6.5"/></svg></span>
+        <div class="tour-text">
+          <h3>See every drive as hexes</h3>
+          <p>Hex map shows the whole library at once, one carrier at a time.</p>
+          <p class="muted">Switch to Change between two periods to see coverage improve or drop, or Compare two carriers to drag a slider between them.</p>
+          <figure class="tour-quote"><blockquote>“All models are wrong, some are useful”</blockquote><figcaption>George Box</figcaption></figure>
+        </div>
+      </section>
+      <section class="tour-step" data-step="4" hidden>
+        <span class="tour-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span>
+        <div class="tour-text">
+          <h3>Know what to trust</h3>
+          <p>Quality Flags warn about poor GPS, stale readings or a phone in a bag. A drive test lead decides whether to exclude the drive.</p>
+          <p class="muted">Low Confidence marks hexes with little data, and Reading Spacing keeps a red light from counting sixty times.</p>
+          <figure class="tour-quote"><blockquote>“Trust, but verify.”</blockquote><figcaption>Russian proverb</figcaption></figure>
+        </div>
+      </section>
+
+      <div class="tour-nav">
+        <div class="tour-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="tour-buttons">
+          <button type="button" class="tour-back" hidden>Back</button>
+          <button type="button" class="tour-next primary">Next</button>
+        </div>
+      </div>
+      <div class="tour-foot-row">
+        <label class="tour-again"><input type="checkbox" id="tour-dont-show" checked> Don't show this again</label>
+        <button type="button" class="tour-skip link">Skip the tour</button>
+      </div>
+    </div>
+    <p class="tour-credit">Designed by humans built by robots</p>
+  </div>
 </div>
 
 <main class="layout">

@@ -202,3 +202,43 @@ body.hex-mode #summary, body.hex-mode #second, body.hex-mode .map-key { display:
   padding: 3px 9px; border-radius: 4px; font-weight: 600; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,0.35); }
 .swipe-label.left { right: 12px; }
 .swipe-label.right { left: 12px; }
+
+/* ---- Onboarding tour (style board option C; follows the color theme) ---- */
+.tour-veil { position: fixed; inset: 0; z-index: 3000; background: rgba(15,19,26,0.45); display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; overflow-y: auto; }
+:root[data-theme="dark"] .tour-veil { background: rgba(0,0,0,0.55); }
+.tour-veil[hidden] { display: none; }
+.tour { width: min(640px, 100%); background: var(--panel); color: var(--ink); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.tour-stripe { display: flex; height: 6px; }
+.tour-stripe i { flex: 1; }
+.tour-stripe-ns { background: #000; }
+:root[data-theme="dark"] .tour-stripe-ns { background: var(--ink); }
+.tour-body { padding: 28px 32px 20px; display: flex; flex-direction: column; gap: 20px; }
+.tour-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.tour-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tour h2 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 700; }
+.tour-close { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+.tour-close svg { width: 18px; height: 18px; }
+.tour-step { display: flex; gap: 20px; align-items: flex-start; min-height: 210px; }
+.tour-step[hidden] { display: none; }
+.tour-icon { flex: none; width: 56px; height: 56px; border-radius: 12px; background: var(--current); display: flex; align-items: center; justify-content: center; }
+.tour-icon svg { width: 28px; height: 28px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tour-text { display: flex; flex-direction: column; gap: 8px; }
+.tour-text h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.tour-text p { margin: 0; }
+.tour-quote { margin: 12px 0 0; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.tour-quote blockquote { margin: 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 20px; line-height: 1.3; }
+.tour-quote figcaption { font-size: 13px; color: var(--muted); }
+.tour-nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.tour-dots { display: flex; gap: 8px; align-items: center; }
+.tour-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--line-strong); }
+.tour-dots i.on { width: 24px; background: var(--accent); }
+.tour-buttons { display: flex; gap: 10px; }
+.tour-buttons button { min-height: 44px; padding: 0 20px; }
+.tour-buttons .primary { font-weight: 600; }
+.tour-foot-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.tour-again { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.tour-again input { width: 18px; height: 18px; accent-color: var(--accent); }
+.tour-skip { min-height: 44px; }
+.tour-credit { margin: 0; padding: 14px 32px; background: var(--bg); border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+:root[data-theme="dark"] .tour-next { color: #0f131a; }
+.tour-skip { text-decoration: underline; }

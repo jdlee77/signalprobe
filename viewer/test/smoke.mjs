@@ -64,6 +64,35 @@ page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|net::/.test(m.tex
 await page.goto('file://' + join(here, '..', 'dist', 'DriveViewer.html'));
 check(await page.isVisible('#welcome'), 'welcome screen shows');
 
+// Onboarding tour: opens on the first visit, four steps with a quote each, remembers "Don't show this again".
+check(await page.isVisible('#tour .tour'), 'onboarding tour opens on the first visit');
+await page.screenshot({ path: join(out, 'tour.png') });
+check(/Designed by humans built by robots/.test(await page.textContent('#tour')), 'tour carries the credit line');
+const quotes = [];
+for (let n = 1; n <= 4; n++) {
+  check((await page.textContent('#tour-step-no')) === String(n), `tour shows step ${n} of 4`);
+  quotes.push((await page.textContent(`.tour-step[data-step="${n}"] blockquote`)).trim());
+  check(await page.isVisible('.tour-back') === (n > 1), `Back ${n > 1 ? 'shows' : 'hidden'} on step ${n}`);
+  if (n < 4) await page.click('.tour-next');
+}
+check(/Meten is Weten/.test(quotes[0]) && /map is not the territory/.test(quotes[1]) && /All models are wrong/.test(quotes[2]) && /Trust, but verify/.test(quotes[3]), 'one quote per card: ' + quotes.join(' / '));
+check((await page.textContent('.tour-next')).trim() === 'Get started', 'last step says Get started');
+await page.click('.tour-back');
+check((await page.textContent('#tour-step-no')) === '3', 'Back goes to the step before');
+await page.click('.tour-next'); await page.click('.tour-next');
+check(await page.isHidden('#tour'), 'Get started closes the tour');
+await page.reload();
+check(await page.isHidden('#tour'), 'tour stays closed after a reload once seen');
+await page.click('#settings-button'); await page.click('#show-tour');
+check(await page.isVisible('#tour .tour') && (await page.textContent('#tour-step-no')) === '1' && await page.isHidden('#settings'), 'Settings › Show the tour reopens it at step 1');
+await page.uncheck('#tour-dont-show'); await page.keyboard.press('Escape');
+check(await page.isHidden('#tour'), 'Escape closes the tour');
+await page.reload();
+check(await page.isVisible('#tour .tour'), 'unticking "Don\'t show this again" brings it back next visit');
+await page.click('.tour-skip');
+await page.reload();
+check(await page.isHidden('#tour'), 'Skip the tour (box ticked) keeps it closed');
+
 await page.setInputFiles('#file-input', zipPath);
 await page.waitForSelector('#workspace:not([hidden])', { timeout: 30000 });
 check((await page.textContent('.drive-name')) === 'Smoke test drive', 'drive listed by its name');
