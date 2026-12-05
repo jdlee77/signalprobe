@@ -76,6 +76,12 @@
       const quality = Quality.known(d);
       const badges = el('span', { class: 'badges' });
       if (excluded) badges.append(el('span', { class: 'badge excluded', title: d.review.reason || '', text: 'Excluded' }));
+      if (d.partialSavedAt !== null && d.partialSavedAt !== undefined) {
+        const at = new Date(d.partialSavedAt);
+        const when = isNaN(at) ? '' : ' ' + at.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        badges.append(el('span', { class: 'badge flag', text: 'Saved mid-drive' + when,
+          title: 'An auto-save made while the phone was still recording. The drive may continue past this point: the copy saved when the driver pressed Stop replaces this file.' }));
+      }
       if (quality && quality.flags.length) {
         badges.append(el('span', {
           class: 'badge flag',

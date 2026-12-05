@@ -93,6 +93,9 @@ const Library = (() => {
       started: Rules.startedText(runName),
       seconds,
       estimated: !(meta && meta.durationSec),
+      // Saved by the phone's auto-save while still recording (app 0.11.0): the ISO time, else null.
+      // The drive may end early here; the ZIP saved at Stop replaces it under the same name.
+      partialSavedAt: meta && meta.recording && meta.recording.inProgress ? String(meta.recording.savedAt || '') : null,
       size,
       modified,
       read,

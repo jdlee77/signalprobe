@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
-import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -15,10 +14,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -39,8 +36,6 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 /**
  * One screen, top to bottom:
@@ -612,15 +607,10 @@ class MainActivity : Activity() {
     /** Zips a recording into Downloads/SignalProbe and opens the share menu. */
     private fun shareRaw(dir: File) {
         Thread {
-            val zip = File(cacheDir, "${GeoJsonExport.runBaseName(dir)}.zip")
+            // The same name as the auto-saves during the drive, so this replaces them.
             val uri = try {
-                ZipOutputStream(zip.outputStream()).use { out ->
-                    dir.listFiles().orEmpty().forEach { f ->
-                        out.putNextEntry(ZipEntry(f.name)); f.inputStream().use { it.copyTo(out) }; out.closeEntry()
-                    }
-                }
-                saveToDownloads(zip, "application/zip")
-            } catch (t: Throwable) { null } finally { zip.delete() }
+                Downloads.save(this, "${GeoJsonExport.runBaseName(dir)}.zip", "application/zip") { RawZip.write(dir, it) }
+            } catch (t: Throwable) { null }
             ui.post {
                 if (uri == null) { Toast.makeText(this, "Could not save the recording.", Toast.LENGTH_LONG).show(); return@post }
                 Toast.makeText(this, "Saved to Downloads/SignalProbe", Toast.LENGTH_SHORT).show()
@@ -658,16 +648,8 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun saveToDownloads(file: File, mime: String): Uri? {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, file.name)
-            put(MediaStore.Downloads.MIME_TYPE, mime)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SignalProbe")
-        }
-        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-        contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-        return uri
-    }
+    private fun saveToDownloads(file: File, mime: String): Uri? =
+        Downloads.save(this, file.name, mime) { out -> file.inputStream().use { it.copyTo(out) } }
 
     companion object {
         private const val PICK_TAK = 42
