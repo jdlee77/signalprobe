@@ -57,6 +57,17 @@ Each drive is read once in the background and its hex counts kept in the browser
 
 **Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 
+## Sample data (made up)
+
+`sample/make-sample.mjs` makes a **sample** Drive Library: drives along Oregon's Interstate, US and state routes for T-Mobile, Verizon and AT&T. Use it to try the hex map at state scale. The roads are real (`sample/oregon-highways.geojson`, from the U.S. DOT National Highway Planning Network, public domain). **The signal is invented.** Every file and drive name starts with SAMPLE. Never put these files in the real Drive Library or ArcGIS Online.
+
+```
+node viewer/sample/make-sample.mjs --interstates   # 36 files, about 29 hours of driving, 8 MB
+node viewer/sample/make-sample.mjs                 # every route: 744 files, about 290 hours, 82 MB
+```
+
+The files go to `viewer/sample/out` (not committed). Each road is driven twice, in Sep–Oct and in Nov–early Dec. Phone A carries T-Mobile and Verizon; phone B carries AT&T. The signal is stronger near towns and on the interstates, and weaker in the Coast Range, the Cascade passes and eastern Oregon. Verizon holds up best in rural areas. T-Mobile drops out more there and often falls back to T-Satellite. As of 0.9.0 the viewer runs out of memory on the full set; the interstates set opens in about a minute.
+
 ## How it is built
 
 The rules that decide how each spot looks are not written here. They come from `signal-probe/rules`, the same Kotlin code the app runs, built as JavaScript (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). This includes:
