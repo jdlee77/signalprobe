@@ -25,7 +25,7 @@ class HexSummaryTest {
         HexSummary.DriveTallies(id, placement, HexSummary.tally(ticks.toList(), home))
 
     private fun query(months: Set<String>? = null, placements: Set<String> = setOf("Dash mount", HexSummary.NOT_RECORDED), stale: Boolean = false) =
-        HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, months, placements, stale)
+        HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, months, placements, stale, spacing = 0)
 
     @Test fun medianAndWorstTenPercentAreNearestRank() {
         val values = listOf(-80, -85, -90, -95, -100, -105, -110, -115, -120, -125)
@@ -67,7 +67,7 @@ class HexSummaryTest {
         assertEquals(2, two.drives)
         assertFalse(two.lowConfidence)
         // After a disaster one drive may be all there is: the thresholds can be lowered.
-        val oneDriveOk = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, minReadings = 3, minDrives = 1)
+        val oneDriveOk = HexSummary.Query(HexSummary.Size.ROAD, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, minReadings = 3, minDrives = 1, spacing = 0)
         assertFalse(HexSummary.summarize(listOf(drive("a", null, *five)), oneDriveOk).single().lowConfidence)
         val two2 = HexSummary.summarize(listOf(drive("a", null, *five.take(2).toTypedArray())), oneDriveOk).single()
         assertTrue(two2.lowConfidence)   // 2 readings, under 3
@@ -90,7 +90,7 @@ class HexSummaryTest {
 
     @Test fun bothHexSizesAreCounted() {
         val d = drive("a", null, tick("2026-12-04T18:00:00.000Z", "A", -90))
-        val town = HexSummary.summarize(listOf(d), HexSummary.Query(HexSummary.Size.TOWN, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false))
+        val town = HexSummary.summarize(listOf(d), HexSummary.Query(HexSummary.Size.TOWN, "T-Mobile", LinkType.CELL, null, setOf(HexSummary.NOT_RECORDED), false, spacing = 0))
         assertEquals("At", town.single().hex)
     }
 
@@ -107,13 +107,13 @@ class HexSummaryTest {
             tick("2026-12-04T18:00:02.000Z", "B", null, noService = true)), home)
         val back = HexSummary.decode(HexSummary.encode(d))
         assertEquals(HexSummary.encode(d), HexSummary.encode(back))
-        assertEquals(4, back.size)   // two hexes, two sizes
+        assertEquals(4 * HexSummary.SPACINGS.size, back.size)   // two hexes, two sizes, every Reading Spacing
     }
 
     @Test fun exportHasOneRowPerHexCarrierLinkMonthAndPlacement() {
         val a = drive("a", null, tick("2026-12-04T18:00:00.000Z", "A", -90), tick("2027-01-04T18:00:00.000Z", "A", -95))
         val b = drive("b", "Dash mount", tick("2026-12-05T18:00:00.000Z", "A", -100))
-        val rows = HexSummary.exportRows(listOf(a, b), HexSummary.Size.ROAD)
+        val rows = HexSummary.exportRows(listOf(a, b), HexSummary.Size.ROAD, spacing = 0)
         assertEquals(listOf("2026-12 Dash mount", "2026-12 Not recorded", "2027-01 Not recorded"), rows.map { "${it.key.month} ${it.placement}" })
         val values = HexSummary.exportValues(rows[0])
         assertEquals(HexSummary.EXPORT_COLUMNS.size, values.size)

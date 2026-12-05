@@ -80,7 +80,7 @@ object HexChange {
         before: Set<String>, after: Set<String>, worst: Boolean,
     ): List<Change> {
         fun period(months: Set<String>) = HexSummary.summarize(drives,
-            HexSummary.Query(q.size, q.carrier, q.link, months, q.placements, q.includeStale, q.minReadings, q.minDrives)).associateBy { it.hex }
+            HexSummary.Query(q.size, q.carrier, q.link, months, q.placements, q.includeStale, q.minReadings, q.minDrives, q.spacing)).associateBy { it.hex }
         val b = period(before)
         val a = period(after)
         return (b.keys + a.keys).map { classify(it, b[it], a[it], q.link, worst) }

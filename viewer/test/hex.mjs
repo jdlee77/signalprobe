@@ -117,6 +117,18 @@ const staleOn = await hexOf(120);
 check(staleOn && staleOn.w !== staleOff.w || staleOn.m !== staleOff.m, `"Include stale readings" puts them back (median ${staleOn && staleOn.mt}, worst 10% ${staleOn && staleOn.wt})`);
 await page.uncheck('#hex-stale'); await settle();
 
+// Reading Spacing: the made-up drives move about 20 m a second, so 10 m (the standard) keeps every
+// second, 50 m keeps about one in three, and Off keeps every second too.
+check(await page.inputValue('#hex-spacing') === '10', 'Reading Spacing is 10 m by default');
+const at10 = (await hexOf(40)).n;
+await page.selectOption('#hex-spacing', '50'); await settle();
+const at50 = (await hexOf(40)).n;
+check(at50 < at10 && at50 >= Math.floor(at10 / 3) - 2, `50 m spacing counts fewer readings at 20 m a second (${at10} -> ${at50})`);
+check(/at least 50 m apart/.test(await page.textContent('#hex-legend')), 'the Low Confidence rule names the spacing');
+await page.selectOption('#hex-spacing', '0'); await settle();
+check((await hexOf(40)).n === at10, 'Off counts every second, the same as 10 m when driving faster than 10 m a second');
+await page.selectOption('#hex-spacing', '25'); await settle();
+
 // Months: only November leaves the seat drive.
 await page.uncheck('#hex-months input[value="2026-12"]'); await settle();
 const nov = await hexOf(40);
@@ -135,7 +147,7 @@ check(/Worst 10%/.test(await page.textContent('#hex-legend')), 'the legend follo
 await page.check('input[name=hex-stat][value=median]'); await settle();
 
 // Low Confidence options: after a disaster one drive may be all there is.
-check(/dashed outline/i.test(await page.textContent('#hexpanel')) && /Low Confidence: fewer than 5 readings or 2 drives/.test(await page.textContent('#hex-legend')),
+check(/dashed outline/i.test(await page.textContent('#hexpanel')) && /Low Confidence: fewer than 5 readings \(at least \d+ m apart\) or 2 drives/.test(await page.textContent('#hex-legend')),
   'Low Confidence hexes are full color with a dashed outline by default');
 await page.click('text=One drive is enough (after a disaster)'); await settle();
 const solo = await hexOf(285);
@@ -150,6 +162,7 @@ await page.reload();
 await page.waitForFunction(() => window.DriveViewer);
 const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('driveTestViewer.prefs')));
 check(kept.hexMinReadings === 30 && kept.hexMinDrives === 1 && kept.hexLowStyle === 'hide', 'the Low Confidence choices are remembered');
+check(kept.hexSpacing === 25, 'the Reading Spacing choice is remembered');
 await page.evaluate(async () => {
   const lib = await (await navigator.storage.getDirectory()).getDirectoryHandle('Drive Library');
   await window.DriveViewer.openFolder(lib);
@@ -157,6 +170,7 @@ await page.evaluate(async () => {
 await page.click('.mode[data-mode=hex]');
 await page.waitForFunction(() => /Built from 3 drives/.test(document.querySelector('#hex-status')?.textContent || '') && !/still reading/.test(document.querySelector('#hex-status').textContent), null, { timeout: 60000 });
 await page.click('text=Standard (5 readings, 2 drives)'); await settle();
+await page.selectOption('#hex-spacing', '10'); await settle();
 await page.check('input[name=hex-low-style][value=outline]'); await settle();
 check((await hexOf(285)).lc && (await shown()) > 0, 'Standard puts the default back');
 

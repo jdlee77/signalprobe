@@ -77,7 +77,8 @@ class HexLibrary {
      * Every hex for a query: [{"h" hex, "n" readings, "d" drives, "ns"/"st"/"r" No Service, stale and
      * roaming %, "m"/"w" median and worst 10% ("NS" for No Service), "mc"/"wc" their colors,
      * "mt"/"wt" their words, "lc" Low Confidence, "mo" months}].
-     * Query: {"size", "carrier", "link", "months" (or null), "placements", "includeStale"}.
+     * Query: {"size", "carrier", "link", "months" (or null), "placements", "includeStale",
+     * "minReadings", "minDrives", "spacing" (Reading Spacing in meters, 0 = every Reading)}.
      */
     fun summariesJson(queryJson: String, excludedJson: String): String {
         val q = query(queryJson)
@@ -113,8 +114,8 @@ class HexLibrary {
      * The Hex Summary export for one size: [GeoJSON text, CSV text], one row per hex, SIM carrier,
      * Link Type, month and Phone Placement (HexSummary.EXPORT_COLUMNS).
      */
-    fun exportFiles(size: String, excludedJson: String, geometryJson: String, minReadings: Int, minDrives: Int): Array<String> {
-        val rows = HexSummary.exportRows(chosen(excludedJson), HexSummary.Size.of(size), minReadings, minDrives)
+    fun exportFiles(size: String, excludedJson: String, geometryJson: String, minReadings: Int, minDrives: Int, spacing: Int): Array<String> {
+        val rows = HexSummary.exportRows(chosen(excludedJson), HexSummary.Size.of(size), minReadings, minDrives, spacing)
         val geometry = MapPoints.parse(geometryJson)
         val cols = HexSummary.EXPORT_COLUMNS
         val csv = StringBuilder(cols.joinToString(",") + ",centerLat,centerLon\r\n")
@@ -194,6 +195,7 @@ class HexLibrary {
             includeStale = o.bool("includeStale") == true,
             minReadings = o.int("minReadings") ?: HexSummary.LOW_READINGS,
             minDrives = o.int("minDrives") ?: HexSummary.LOW_DRIVES,
+            spacing = o.int("spacing")?.takeIf { it in HexSummary.SPACINGS } ?: HexSummary.DEFAULT_SPACING,
         )
     }
 

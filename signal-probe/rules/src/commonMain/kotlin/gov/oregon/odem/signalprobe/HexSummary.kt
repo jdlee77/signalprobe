@@ -18,6 +18,14 @@ import kotlin.math.roundToInt
  * The rules, decided for Phase 1 (docs/phase-1-plan.md, step V3):
  *  - Every recorded second of a SIM in a hex is one Reading. Seconds without a usable GPS fix, or
  *    without hex IDs, are left out.
+ *  - Reading Spacing (CONTEXT.md, issue #14): a Reading counts only once the vehicle has moved the
+ *    spacing since that Radio's last counted Reading, so a stop at a light or in traffic can't pile
+ *    up Readings in one hex. Distance adds up only while the GPS says the vehicle is moving, so a
+ *    parked phone's GPS wander doesn't count. A Reading where the service changed (to or from No
+ *    Service or Emergency Only, a different network carrying it, or a Radio that just appeared, such
+ *    as satellite coming on) always counts, and so does the first Reading after driving into a new
+ *    hex, so a hex only clipped between two spaced Readings still shows. Every spacing in [SPACINGS] is tallied in one pass, so
+ *    the viewer can switch without reading the Drives again. The Drive's file keeps every Reading.
  *  - Readings are grouped by the SIM's own carrier ("what a FirstNet responder gets here"), roaming
  *    included and counted.
  *  - No Service and Emergency Only count as the worst possible value, so a dead zone can't look
@@ -26,13 +34,18 @@ import kotlin.math.roundToInt
  *    10% unless asked for, and counted.
  *  - Median and worst 10% are nearest-rank: the value with at least half (a tenth) of the values at
  *    or below it.
- *  - Low Confidence: fewer than 5 Readings or fewer than 2 Drives, by default. The viewer can lower
+ *  - Low Confidence: fewer than 5 Readings (counted after Reading Spacing) or fewer than 2 Drives, by default. The viewer can lower
  *    both (after a disaster there may be only one drive), so they are carried in the [Query].
  *  - Satellite hexes use Android's satellite signal level (0-4) instead of dBm.
  */
 object HexSummary {
     const val LOW_READINGS = 5
     const val LOW_DRIVES = 2
+    /** Reading Spacing choices in meters. 0 is Off: every recorded second counts. */
+    val SPACINGS = listOf(0, 5, 10, 25, 50)
+    const val DEFAULT_SPACING = 10
+    /** Slower than this (about 2 mph) counts as stopped: GPS wander, not travel. */
+    const val MOVING_MPS = 1.0
     /** The value No Service and Emergency Only count as: worse than any signal. */
     const val NO_SERVICE = Int.MIN_VALUE
 
@@ -57,14 +70,35 @@ object HexSummary {
         }
     }
 
-    data class Key(val size: Size, val hex: String, val carrier: String, val link: LinkType, val month: String)
+    data class Key(val size: Size, val hex: String, val carrier: String, val link: LinkType, val month: String,
+                   /** The Reading Spacing these counts were taken with, in meters (0 = every Reading). */
+                   val spacing: Int = 0)
 
-    /** One Drive's counts per hex. Every tick is judged by the same rules as the map points. */
-    fun tally(ticks: List<JsonObject>, homePlmn: Map<Int, String>): Map<Key, Tally> {
+    /**
+     * One Drive's counts per hex, for each Reading Spacing in [spacings]. Every tick is judged by the
+     * same rules as the map points.
+     */
+    fun tally(ticks: List<JsonObject>, homePlmn: Map<Int, String>, spacings: List<Int> = SPACINGS): Map<Key, Tally> {
         val out = linkedMapOf<Key, Tally>()
+        var travelled = 0.0                  // meters moved so far, counting only while moving
+        var prevLat = Double.NaN
+        var prevLon = Double.NaN
+        var fixes = 0                        // seconds with a usable fix so far
+        val lastSeen = mutableMapOf<Pair<Int, LinkType>, Pair<Int, String>>()     // Radio -> (fix number, service)
+        // Radio, spacing and hex size -> (travelled, hex) at its last counted Reading.
+        val lastCounted = mutableMapOf<Triple<Pair<Int, LinkType>, Int, Size>, Pair<Double, String>>()
         for (tick in ticks) {
             val loc = tick.obj("location")
-            if (loc == null || loc["lat"] == null || (loc.long("ageMs") ?: 0) > MapPoints.MAX_GPS_AGE_MS) continue
+            if (loc == null || (loc.long("ageMs") ?: 0) > MapPoints.MAX_GPS_AGE_MS) continue
+            val lat = loc.double("lat") ?: continue
+            val lon = loc.double("lon") ?: continue
+            if (!prevLat.isNaN()) {
+                val d = MapPoints.metersBetween(prevLat, prevLon, lat, lon)
+                // Without a GPS speed, a second's distance stands in for it.
+                if ((loc.double("speedMps") ?: d) >= MOVING_MPS) travelled += d
+            }
+            prevLat = lat; prevLon = lon
+            val fix = ++fixes
             val hexes = tick.obj("hex") ?: continue
             val month = tick.str("time")?.takeIf { it.length >= 7 }?.substring(0, 7) ?: continue
             val subs = tick.arr("subs")?.mapNotNull { it as? JsonObject }.orEmpty()
@@ -76,15 +110,28 @@ object HexSummary {
                 val sat = sp.point.link == LinkType.SATELLITE
                 val value = if (sat) p.int("satelliteLevel") else p.int("signalDbm")
                 val oldValue = if (stale && !sat) subs.firstOrNull { it.int("slot") == sp.slot }?.let { staleDbm(it) } else null
-                for (size in Size.entries) {
-                    val hex = hexes.str(size.key)?.takeIf { it.isNotEmpty() && it != "null" } ?: continue
-                    val t = out.getOrPut(Key(size, hex, sp.carrier, sp.point.link, month)) { Tally() }
-                    t.readings++
-                    if (p.bool("roaming") == true) t.roaming++
-                    when {
-                        dead -> t.noService++
-                        stale -> { t.stale++; if (oldValue != null) t.staleValues[oldValue] = (t.staleValues[oldValue] ?: 0) + 1 }
-                        value != null -> t.fresh[value] = (t.fresh[value] ?: 0) + 1
+                val radio = sp.slot to sp.point.link
+                val service = "$status|${p.str("carrier")}"
+                val seen = lastSeen[radio]
+                val changed = seen == null || seen.first != fix - 1 || seen.second != service
+                lastSeen[radio] = fix to service
+                for (spacing in spacings) {
+                    for (size in Size.entries) {
+                        val hex = hexes.str(size.key)?.takeIf { it.isNotEmpty() && it != "null" } ?: continue
+                        val counted = Triple(radio, spacing, size)
+                        val last = lastCounted[counted]
+                        val due = spacing == 0 || changed || last == null || travelled - last.first >= spacing ||
+                            (hex != last.second && travelled > last.first)   // first Reading in a hex just driven into
+                        if (!due) continue
+                        lastCounted[counted] = travelled to hex
+                        val t = out.getOrPut(Key(size, hex, sp.carrier, sp.point.link, month, spacing)) { Tally() }
+                        t.readings++
+                        if (p.bool("roaming") == true) t.roaming++
+                        when {
+                            dead -> t.noService++
+                            stale -> { t.stale++; if (oldValue != null) t.staleValues[oldValue] = (t.staleValues[oldValue] ?: 0) + 1 }
+                            value != null -> t.fresh[value] = (t.fresh[value] ?: 0) + 1
+                        }
                     }
                 }
             }
@@ -102,12 +149,12 @@ object HexSummary {
 
     // ---- A Drive's counts as compact JSON, for keeping between visits ----
 
-    /** [[size, hex, carrier, link, month, readings, noService, stale, roaming, [v, n…], [v, n…]], …] */
+    /** [[size, hex, carrier, link, month, readings, noService, stale, roaming, [v, n…], [v, n…], spacing], …] */
     fun encode(tallies: Map<Key, Tally>): String = JsonArray(tallies.map { (k, t) ->
         JsonArray(listOf(
             JsonPrimitive(k.size.key), JsonPrimitive(k.hex), JsonPrimitive(k.carrier), JsonPrimitive(k.link.label),
             JsonPrimitive(k.month), JsonPrimitive(t.readings), JsonPrimitive(t.noService), JsonPrimitive(t.stale),
-            JsonPrimitive(t.roaming), flat(t.fresh), flat(t.staleValues),
+            JsonPrimitive(t.roaming), flat(t.fresh), flat(t.staleValues), JsonPrimitive(k.spacing),
         ))
     }).toString()
 
@@ -126,7 +173,7 @@ object HexSummary {
                 a[9].jsonArray.chunked(2).forEach { (v, c) -> fresh[v.jsonPrimitive.int] = c.jsonPrimitive.int }
                 a[10].jsonArray.chunked(2).forEach { (v, c) -> staleValues[v.jsonPrimitive.int] = c.jsonPrimitive.int }
             }
-            out[Key(Size.of(s(0)), s(1), s(2), link, s(4))] = t
+            out[Key(Size.of(s(0)), s(1), s(2), link, s(4), if (a.size > 11) n(11) else 0)] = t
         }
         return out
     }
@@ -151,6 +198,8 @@ object HexSummary {
         /** Low Confidence below this many Readings or Drives. */
         val minReadings: Int = LOW_READINGS,
         val minDrives: Int = LOW_DRIVES,
+        /** Reading Spacing in meters; one of [SPACINGS]. */
+        val spacing: Int = DEFAULT_SPACING,
     )
 
     class Stats(
@@ -181,7 +230,7 @@ object HexSummary {
         for (d in drives) {
             if (placementOf(d) !in q.placements) continue
             for ((k, t) in d.tallies) {
-                if (k.size != q.size || k.carrier != q.carrier || k.link != q.link) continue
+                if (k.size != q.size || k.carrier != q.carrier || k.link != q.link || k.spacing != q.spacing) continue
                 if (q.months != null && k.month !in q.months) continue
                 val a = acc.getOrPut(k.hex) { Acc() }
                 a.t.addAll(t); a.drives += d.id; a.months += k.month
@@ -228,11 +277,14 @@ object HexSummary {
     class ExportRow(val key: Key, val placement: String, val withoutStale: Stats, val withStale: Stats)
 
     /** One row per hex, SIM carrier, Link Type, month and placement, for one hex size. */
-    fun exportRows(drives: Collection<DriveTallies>, size: Size, minReadings: Int = LOW_READINGS, minDrives: Int = LOW_DRIVES): List<ExportRow> {
+    fun exportRows(
+        drives: Collection<DriveTallies>, size: Size, minReadings: Int = LOW_READINGS, minDrives: Int = LOW_DRIVES,
+        spacing: Int = DEFAULT_SPACING,
+    ): List<ExportRow> {
         class Acc { val t = Tally(); val drives = mutableSetOf<String>() }
         val acc = linkedMapOf<Pair<Key, String>, Acc>()
         for (d in drives) for ((k, t) in d.tallies) {
-            if (k.size != size) continue
+            if (k.size != size || k.spacing != spacing) continue
             val a = acc.getOrPut(k to placementOf(d)) { Acc() }
             a.t.addAll(t); a.drives += d.id
         }
