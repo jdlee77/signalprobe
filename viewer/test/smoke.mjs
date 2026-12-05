@@ -174,6 +174,17 @@ check(/Saved mid-drive Dec 5, 2:15/.test(partialRow), 'a mid-drive auto-save is 
 const wholeRow = await page.$$eval('.drive', (rows) => rows.map((r) => r.innerText).find((t) => t.includes('Smoke test drive')) || '');
 check(!/Saved mid-drive/.test(wholeRow), 'a finished drive has no such mark');
 
+// A ZIP that holds drive ZIPs (a set of drives shared as one download) opens as those drives.
+const one = makeDrive(), two = makeDrive();
+one['meta.json'] = JSON.stringify({ name: 'Bundled drive one', durationSec: 600 });
+two['meta.json'] = JSON.stringify({ name: 'Bundled drive two', durationSec: 600 });
+const bundlePath = join(out, 'Shared-drives.zip');
+writeFileSync(bundlePath, zip({ 'README.txt': 'two drives', 'drives/SignalProbe-Bundled-one-20261201-090000.zip': zip(one), 'drives/SignalProbe-Bundled-two-20261202-090000.zip': zip(two) }));
+await page.setInputFiles('#file-input', bundlePath);
+await page.waitForFunction(() => [...document.querySelectorAll('.drive-name')].filter((n) => /Bundled drive/.test(n.textContent)).length === 2, null, { timeout: 30000 }).catch(() => {});
+const bundled = await page.$$eval('.drive-name', (n) => n.map((x) => x.textContent).filter((t) => /Bundled drive/.test(t)));
+check(bundled.length === 2, 'a ZIP of drive ZIPs opens as its drives: ' + bundled.join(', '));
+
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close();
 
