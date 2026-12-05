@@ -5,8 +5,14 @@ The shared language for this project. Definitions only; how things are built liv
 ## Collection
 
 **Drive**
-One collection run, from pressing Start to pressing Stop. Records who drove, which device, which vehicle, when, which Radios were logged, the Phone Placement, and an optional note. Every Reading belongs to exactly one Drive.
+One collection run, from pressing Start to pressing Stop. Records who drove and for which Agency, which device, which vehicle, when, which Radios were logged, the Phone Placement, and an optional note. Every Reading belongs to exactly one Drive. A Drive counts in Hex Summaries straight away whoever collected it; a drive test lead can make it an Excluded Drive.
 _Not:_ "session", "trip", "run".
+
+**Collection Profile**
+An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, and the Drive Intake to send raw Drives to. Oregon's is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
+
+**Agency**
+The organization a Drive was collected for (ODEM, a county sheriff, a fire district, ...), picked at Start from the Collection Profile's list or typed if missing. Kept on the Drive only; never on anything shared. Lets a drive test lead find or exclude one agency's Drives.
 
 **Excluded Drive**
 A Drive a drive test lead has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. The mark is a note kept beside the Drive's file in the Drive Library, so everyone sees it; it records who made each change and when, and removing the exclusion reverses it.
@@ -17,7 +23,7 @@ An automatic warning the Drive Test Viewer raises about a Drive that may be untr
 _Not:_ "error", "rejection".
 
 **Vehicle**
-An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description. Links a vehicle's Phone Drives to its Router Drives.
+An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description (the usual choice on a Partner Drive). Links a vehicle's Phone Drives to its Router Drives.
 
 **Router Drive**
 The Drive that Router Readings belong to: one per router per calendar day, created automatically (no one presses Start).
@@ -28,7 +34,7 @@ _Not:_ "point", "sample", "measurement" (as a noun for the record).
 
 **Source**
 The kind of equipment that produced a Reading:
-- **Phone** — handheld Android running our app.
+- **Phone** — handheld Android running Signal Probe, either the standalone app or the ATAK plugin. Both make the same Drives.
 - **Router** — vehicle Cradlepoint, roof antenna.
 - _(Future: **LMR** — land mobile radio logging equipment. Not built; reserved.)_
 Readings from different Sources are never averaged together.
@@ -57,12 +63,20 @@ The Readings of one Source, one Radio and one Link Type, shown and switched on/o
 _Not:_ "overlay" (that is what a map app calls an imported file).
 
 **Drive Library**
-The shared folder holding every Drive's raw data file, one per Drive, kept where ODEM staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
+An organization's shared folder holding every Drive's raw data file, one per Drive, kept where its staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
+A Drive always stays on the phone that made it; when the Collection Profile names a Drive Intake, it is also sent there, and the organization copies it into its Drive Library. A Drive's raw file is never posted to the Drive Test channel, because it names who drove.
+
+**Drive Intake**
+Where a Collection Profile sends finished raw Drives: a TAK channel that collectors can send to but only the organization can read, or a drop location.
 
 ## Live
 
+**Drive Test channel**
+The TAK server group, named in the Collection Profile, that everyone collecting or watching an organization's coverage belongs to. The Drive Test mission lives in it, holding Live Updates and each finished Drive's coverage package. Everything posted there carries no driver, phone or Vehicle identity.
+_Not:_ the place raw Drives go (see Drive Library).
+
 **Live Feed**
-Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. The newest point shows roughly where the Drive is; there is no separate vehicle marker. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. Each phone has its own TAK server account. Live Update points fade after 24 hours; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
+Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. The newest point shows roughly where the Drive is; there is no separate vehicle marker. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Update points fade after 24 hours; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
 
 **Live Update**
 One summary per Radio for one interval of a Drive: the worst Service Status and typical strength across that interval's Readings, at the vehicle's latest position. A change of Service Status or Link Type (lost service, back in service, onto satellite, roaming) sends a Live Update at once, without waiting for the interval.
