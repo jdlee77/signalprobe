@@ -1,15 +1,14 @@
-// Makes a SAMPLE Drive Library: made-up drives along Oregon's Interstate, US and state routes for
-// three carriers (T-Mobile, Verizon, AT&T), to try the Drive Test Viewer's hex map at state scale.
+// Makes a SAMPLE Drive Library: made-up drives along Oregon's Interstates (I-5, I-84, I-82, I-205,
+// I-405, I-105) for three carriers (T-Mobile, Verizon, AT&T), to try the Drive Test Viewer's hex map.
 // THE SIGNAL VALUES ARE INVENTED. They are not real coverage and must never go in the real Drive
 // Library, ArcGIS Online, or any report.
 //
-//   node viewer/sample/make-sample.mjs [--interstates] [output folder]   (default: viewer/sample/out)
+//   node viewer/sample/make-sample.mjs [output folder]   (default: viewer/sample/out)
 //
-// --interstates makes only the Interstate drives (about 28 hours of driving, 36 files, 8 MB), which
-// the viewer can read today. The full set (about 290 hours of driving, 744 files, 82 MB) is more than
-// the viewer can hold in memory as of 0.9.0.
+// Writes the drive ZIPs to the folder (36 files, about 29 hours of driving) and also one bundle,
+// SAMPLE-Oregon-Interstates.zip, beside it: the viewer opens that bundle directly ("Open drive files").
 //
-// Roads: oregon-highways.geojson beside this file (U.S. DOT BTS National Highway Planning Network,
+// Roads: oregon-interstates.geojson beside this file (U.S. DOT BTS National Highway Planning Network,
 // public domain, simplified). Each road piece is driven twice, once in September or October and once
 // in November or early December, so most hexes have the 2 drives they need to not be Low Confidence.
 // Each trip has two phones on the dash: phone A with T-Mobile (SIM 1) and Verizon (SIM 2), phone B
@@ -27,9 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateRawSync, crc32 } from 'node:zlib';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const args = process.argv.slice(2);
-const interstatesOnly = args.includes('--interstates');
-const outDir = resolve(args.find((a) => !a.startsWith('--')) || join(here, 'out'));
+const outDir = resolve(process.argv[2] || join(here, 'out'));
 const h3 = {};
 new Function('exports', 'module', 'define', readFileSync(join(here, '..', 'vendor', 'h3-js', 'h3-js.umd.js'), 'utf8'))(h3, {}, undefined);
 
@@ -243,8 +240,7 @@ function phoneFiles(pts, kind, startMs, name, carriers, model) {
 }
 
 // ---------------------------------------------------------------- the library
-const roads = JSON.parse(readFileSync(join(here, 'oregon-highways.geojson'), 'utf8')).features
-  .filter((f) => !interstatesOnly || f.properties.kind === 'Interstate');
+const roads = JSON.parse(readFileSync(join(here, 'oregon-interstates.geojson'), 'utf8')).features;
 const MAX_KM = 300;   // a trip is at most about 3-4 hours
 const legs = [];
 for (const f of roads) {
@@ -288,18 +284,27 @@ for (const [pi, pass] of PASSES.entries()) {
     }
   }
 }
-writeFileSync(join(outDir, 'README-SAMPLE-DATA.txt'), `SAMPLE DATA - NOT REAL COVERAGE
+const readme = `SAMPLE DATA - NOT REAL COVERAGE
 
-Every drive in this folder is made up by viewer/sample/make-sample.mjs to try the Drive Test Viewer
-at state scale. The roads are real (Oregon's Interstate, US and state routes from the U.S. DOT
-National Highway Planning Network); the signal values are invented. Do not copy these files into
-the real Drive Library, upload them to ArcGIS Online, or quote them in any report.
+Every drive here is made up by viewer/sample/make-sample.mjs to try the Drive Test Viewer's hex map.
+The roads are real (Oregon's Interstates, from the U.S. DOT National Highway Planning Network); the
+signal values are invented. Do not copy these files into the real Drive Library, upload them to
+ArcGIS Online, or quote them in any report.
 
-${interstatesOnly ? 'Interstates only. ' : ''}${files} drive files, ${Math.round(ticks / 3600)} hours of driving, ${legs.length} road trips each driven twice
+${files} drive files, ${Math.round(ticks / 3600)} hours of driving, ${legs.length} road trips each driven twice
 (Sep-Oct and Nov-early Dec). Phone A: T-Mobile (SIM 1) + Verizon (SIM 2). Phone B: AT&T.
 
-To use: in the Drive Test Viewer choose "Open Drive Library folder" and pick this folder, then
-switch to Hex map. Reading every drive takes a few minutes the first time.
-`);
+To use: in the Drive Test Viewer choose "Open drive files" and pick SAMPLE-Oregon-Interstates.zip
+(no need to unzip it), then choose Hex map and a SIM carrier. Reading every drive takes about a
+minute the first time.
+`;
+writeFileSync(join(outDir, 'README-SAMPLE-DATA.txt'), readme);
 writeFileSync(join(outDir, 'sample-index.json'), JSON.stringify(index, null, 1));
+
+// One bundle of every drive, which the viewer opens as is.
+const bundle = { 'README-SAMPLE-DATA.txt': readme };
+for (const { file } of index) bundle[file] = readFileSync(join(outDir, file));
+const bundlePath = join(dirname(outDir), 'SAMPLE-Oregon-Interstates.zip');
+writeFileSync(bundlePath, zip(bundle));
 console.log(`${files} files, ${legs.length} trips x 2 passes, ${Math.round(ticks / 3600)} h of driving, ${(bytes / 1e6).toFixed(1)} MB -> ${outDir}`);
+console.log(`bundle: ${bundlePath}`);

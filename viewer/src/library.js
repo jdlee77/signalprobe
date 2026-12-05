@@ -70,6 +70,23 @@ const Library = (() => {
     return makeDrive(path, file.name, ticks.usize, file.size, file.lastModified, read);
   }
 
+  // A ZIP is either one drive or a bundle of drive ZIPs (for example a set of drives shared as one
+  // download). A bundle's drives can be read but their notes can't be written.
+  async function drivesFromZip(file, path) {
+    const one = await driveFromZip(file, path);
+    if (one) return [one];
+    let entries;
+    try { entries = await readZipIndex(file); } catch (_) { return []; }
+    const drives = [];
+    for (const [name, e] of entries) {
+      if (!/\.zip$/i.test(name) || name.split('/').some((part) => part.startsWith('.') || part === '__MACOSX')) continue;
+      const inner = new File([await readZipEntry(file, e)], name.split('/').pop(), { lastModified: file.lastModified });
+      const d = await driveFromZip(inner, path + '/' + name);
+      if (d) drives.push(d);
+    }
+    return drives;
+  }
+
   // A drive from an unzipped folder holding ticks.jsonl.
   async function driveFromFolder(files, path, folderName) {
     const read = async (base) => (files[base] ? await files[base].text() : null);
@@ -123,12 +140,13 @@ const Library = (() => {
       }
       for (const [name, h] of Object.entries(files)) {
         if (!/\.zip$/i.test(name)) continue;
-        const d = await driveFromZip(await h.getFile(), path + '/' + name);
-        if (d) {
+        const found = await drivesFromZip(await h.getFile(), path + '/' + name);
+        if (found.length === 1 && found[0].fileName === name) {
+          const d = found[0];
           attachNote(d, notes, noteNameFor(name));
           d.place = { dir: handle, noteName: d.review && d.review.__file || noteNameFor(name), root: dir };
-          drives.push(d); onProgress && onProgress(drives.length);
         }
+        for (const d of found) { drives.push(d); onProgress && onProgress(drives.length); }
       }
       for (const s of subdirs) await walk(s, path + '/' + s.name, depth + 1);
     }
@@ -144,8 +162,7 @@ const Library = (() => {
     for (const f of fileList) {
       const path = f.webkitRelativePath || f.name;
       if (/\.zip$/i.test(f.name)) {
-        const d = await driveFromZip(f, path);
-        if (d) { drives.push(d); onProgress && onProgress(drives.length); }
+        for (const d of await drivesFromZip(f, path)) { drives.push(d); onProgress && onProgress(drives.length); }
       } else if (isNote(f.name)) {
         const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
         if (!notesByDir.has(dir)) notesByDir.set(dir, []);

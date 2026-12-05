@@ -198,6 +198,8 @@
 
   function initMap() {
     map = L.map('map', { preferCanvas: false, zoomControl: true });
+    // A person moving or zooming the hex map stops it from re-fitting as drives finish reading.
+    for (const ev of ['mousedown', 'wheel', 'touchstart', 'keydown']) map.getContainer().addEventListener(ev, () => { if (state.mode === 'hex') hexUserMoved = true; }, { passive: true });
     // U.S. Geological Survey basemaps: public, no key, and they work from a page opened as a file.
     // (OpenStreetMap's tile servers refuse pages opened from a file, by their usage policy.)
     const usgs = (service, label) => L.tileLayer(
@@ -861,7 +863,16 @@
     right: null, split: 0.5, rightSummaries: [], rightById: new Map(),
   };
   let hexLayer2 = null, swipe = null;
-  let hexLayer = null, hexSeq = 0, hexTimer = null, hexFitted = false;
+  let hexLayer = null, hexSeq = 0, hexTimer = null, hexFitted = false, hexUserMoved = false;
+  // While drives are still being read, the map keeps zooming out to take in the new hexes, until the
+  // person moves or zooms the map themselves.
+  function fitHexes(bounds) {
+    if (hexUserMoved || !bounds.isValid()) return;
+    const reading = state.drives.some((d) => !Analysis.hexReady(d));
+    if (hexFitted && !reading) return;
+    map.fitBounds(bounds.pad(0.05));
+    if (!reading) hexFitted = true;
+  }
 
   const excludedIds = () => state.drives.filter((d) => d.review && d.review.excluded).map((d) => d.id);
   const monthName = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString([], { month: 'short', year: 'numeric' });
@@ -1047,14 +1058,14 @@
       for (const l of [hexLayer, hexLayer2]) l.setSelected(hexState.selected);
       showSwipe(true);
       const bounds = hexLayer.getBounds().extend(hexLayer2.getBounds());
-      if (!hexFitted && bounds.isValid()) { map.fitBounds(bounds.pad(0.05)); hexFitted = true; }
+      fitHexes(bounds);
       return;
     }
     if (!items.length) return;
     hexLayer = new HexLayer(items, { res, onClick: selectHex }).addTo(map);
     layerControl.addOverlay(hexLayer, 'Hexes');
     hexLayer.setSelected(hexState.selected);
-    if (!hexFitted) { map.fitBounds(hexLayer.getBounds().pad(0.05)); hexFitted = true; }
+    fitHexes(hexLayer.getBounds());
   }
 
   function coverageItems(list, carrier) {

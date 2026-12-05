@@ -24,6 +24,7 @@ For the drive you picked:
 - **Excluding a drive**: a drive test lead can exclude a drive (with a reason, details and their name) or include it again. The decision is saved as `<drive>.review.json` beside the drive's file, so everyone sees it once OneDrive syncs (`docs/adr/0006`). This needs the library opened with "Open Drive Library folder" in Edge or Chrome and edit rights on the folder. Excluded drives are hidden from the list unless "Hide excluded drives" is unchecked.
 - **More map room**: the buttons at the top left and top right close the drive list and the details panel. Drag the bar above the timeline to make it taller or shorter; double-click it to hide or show the timeline.
 - **Settings** (gear, top right): color theme (Match Windows, Light, Dark or High contrast) and which panels show. Coverage colors never change with the theme, so they always match the exports. Choices are kept in the browser for the next visit.
+- **A ZIP of drive ZIPs** (a set of drives shared as one download) opens as those drives with **Open drive files**; there's no need to unzip it first.
 - **Onboarding tour**: four short cards (open your drives, read one drive, hex map, what to trust), each with a quote. It opens the first time the viewer is used on a computer. "Don't show this again" is ticked by default; Settings › **Show the tour** brings it back. It follows the color theme.
 
 ### Hex map
@@ -59,14 +60,17 @@ Each drive is read once in the background and its hex counts kept in the browser
 
 ## Sample data (made up)
 
-`sample/make-sample.mjs` makes a **sample** Drive Library: drives along Oregon's Interstate, US and state routes for T-Mobile, Verizon and AT&T. Use it to try the hex map at state scale. The roads are real (`sample/oregon-highways.geojson`, from the U.S. DOT National Highway Planning Network, public domain). **The signal is invented.** Every file and drive name starts with SAMPLE. Never put these files in the real Drive Library or ArcGIS Online.
+`sample/make-sample.mjs` makes a **sample** set of drives along Oregon's Interstates (I-5, I-84, I-82, I-205, I-405 and I-105) for T-Mobile, Verizon and AT&T. Use it to try the hex map. The roads are real (`sample/oregon-interstates.geojson`, from the U.S. DOT National Highway Planning Network, public domain). **The signal is invented.** Every file and drive name starts with SAMPLE. Never put these files in the real Drive Library or ArcGIS Online.
 
 ```
-node viewer/sample/make-sample.mjs --interstates   # 36 files, about 29 hours of driving, 8 MB
-node viewer/sample/make-sample.mjs                 # every route: 744 files, about 290 hours, 82 MB
+node viewer/sample/make-sample.mjs
 ```
 
-The files go to `viewer/sample/out` (not committed). Each road is driven twice, in Sep–Oct and in Nov–early Dec. Phone A carries T-Mobile and Verizon; phone B carries AT&T. The signal is stronger near towns and on the interstates, and weaker in the Coast Range, the Cascade passes and eastern Oregon. Verizon holds up best in rural areas. T-Mobile drops out more there and often falls back to T-Satellite. As of 0.9.0 the viewer runs out of memory on the full set; the interstates set opens in about a minute.
+This writes 36 drive ZIPs (about 29 hours of driving) to `viewer/sample/out` (not committed), plus one bundle, `viewer/sample/SAMPLE-Oregon-Interstates.zip`. To open them, choose **Open drive files**, pick the bundle, then choose **Hex map**.
+
+- Each road is driven twice, in Sep–Oct and in Nov–early Dec.
+- Phone A carries T-Mobile and Verizon; phone B carries AT&T.
+- The signal is stronger near towns, and weaker over the Siskiyous, through the Columbia Gorge and over the Blue Mountains.
 
 ## How it is built
 
