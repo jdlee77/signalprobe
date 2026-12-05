@@ -90,6 +90,39 @@ class ProbeService : Service() {
     private var homePlmn: Map<Int, String> = emptyMap()
     private var liveNote: String? = null
     private var tickCount = 0
+
+    // ---------- Auto-save: the drive's ZIP in Downloads/SignalProbe every 15 minutes ----------
+    private val saver = Executors.newSingleThreadExecutor()
+    @Volatile private var autosaveNote = "Auto-save: every ${RawZip.AUTOSAVE_MS / 60_000} min to Downloads/SignalProbe"
+    private var autosavedName: String? = null   // touched only on the saver thread
+
+    private val autosave = object : Runnable {
+        override fun run() {
+            if (!ProbeState.running) return
+            val dir = ProbeState.runDir ?: return
+            saver.execute { saveZip(dir, finished = false) }
+            main.postDelayed(this, RawZip.AUTOSAVE_MS)
+        }
+    }
+
+    /** Writes the drive's ZIP to Downloads/SignalProbe, replacing the last one (and any under an old name). */
+    private fun saveZip(dir: File, finished: Boolean) {
+        val name = "${GeoJsonExport.runBaseName(dir)}.zip"
+        val now = System.currentTimeMillis()
+        val ok = try {
+            Downloads.save(this, name, "application/zip") { RawZip.write(dir, it, if (finished) null else iso(now)) } != null
+        } catch (t: Throwable) { false }
+        if (ok) autosavedName?.takeIf { it != name }?.let { old -> try { Downloads.delete(this, old) } catch (_: Throwable) {} }
+        if (ok) autosavedName = name
+        val at = SimpleDateFormat("h:mm a", Locale.US).format(Date(now))
+        autosaveNote = when {
+            !ok -> "Auto-save FAILED at $at (the recording on the phone is fine)"
+            finished -> "Saved to Downloads/SignalProbe at $at"
+            else -> "Auto-saved to Downloads/SignalProbe at $at"
+        }
+        if (!finished) main.post { if (ProbeState.running) event("autosave", JSONObject().put("ok", ok).put("file", name)) }
+        else ProbeState.status = ProbeState.status.substringBefore("\n\n") + "\n\n" + autosaveNote
+    }
     private var eventCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -167,6 +200,7 @@ class ProbeService : Service() {
 
         main.post(tick)
         main.post(dataCheck)
+        main.postDelayed(autosave, RawZip.AUTOSAVE_MS)
     }
 
     private fun startLiveFeed(dir: File, infos: List<android.telephony.SubscriptionInfo>, seconds: Int) {
@@ -490,6 +524,7 @@ class ProbeService : Service() {
                 append(when (satEnabled) { null -> satModemNote; true -> "ON"; false -> "off" })
                 append("\nHexagon library: ${if (h3 != null) "OK" else "FAILED ($h3Error)"}")
                 append("\n").append(liveLine())
+                append("\n").append(autosaveNote)
                 val secs = tickCount
                 append("\n\nRecording ${"%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)} · $eventCount modem updates")
             }
@@ -615,9 +650,12 @@ class ProbeService : Service() {
             try { ticks.close(); events.close() } catch (_: Throwable) {}
             liveExec?.let { e -> e.execute { liveLink?.close() }; e.shutdown() }
             if (wake.isHeld) wake.release()
-            ProbeState.status = "Stopped after ${tickCount / 60} min ${tickCount % 60} s. Tap it under Recordings to export."
+            ProbeState.status = "Stopped after ${tickCount / 60} min ${tickCount % 60} s. Tap it under Recordings to export.\n\nSaving to Downloads/SignalProbe…"
+            // The finished drive replaces the last auto-save, so Downloads always holds the whole drive.
+            ProbeState.runDir?.let { dir -> saver.execute { saveZip(dir, finished = true) } }
         }
         net.shutdown()
+        saver.shutdown()
         super.onDestroy()
     }
 

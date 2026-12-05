@@ -133,6 +133,18 @@ check(await page.evaluate(() => document.documentElement.dataset.theme + ' ' + d
   'theme and layout are remembered after reopening the page');
 await page.click('#settings-button'); await page.click('#reset-layout'); await page.check('input[name=theme][value=system]');
 
+// An auto-save made while the phone was still recording (app 0.11.0) is listed with a badge.
+const partial = makeDrive();
+partial['meta.json'] = JSON.stringify({ name: 'Partial drive', durationSec: null, recording: { inProgress: true, savedAt: '2026-12-05T22:15:00.000Z' } });
+const partialPath = join(out, 'SignalProbe-Partial-drive-20261205-140000.zip');
+writeFileSync(partialPath, zip(partial));
+await page.setInputFiles('#file-input', partialPath);
+await page.waitForFunction(() => [...document.querySelectorAll('.drive-name')].some((n) => n.textContent === 'Partial drive'), null, { timeout: 30000 });
+const partialRow = await page.$$eval('.drive', (rows) => rows.map((r) => r.innerText).find((t) => t.includes('Partial drive')) || '');
+check(/Saved mid-drive Dec 5, 2:15/.test(partialRow), 'a mid-drive auto-save is marked: ' + partialRow.replace(/\n/g, ' | '));
+const wholeRow = await page.$$eval('.drive', (rows) => rows.map((r) => r.innerText).find((t) => t.includes('Smoke test drive')) || '');
+check(!/Saved mid-drive/.test(wholeRow), 'a finished drive has no such mark');
+
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
 await browser.close();
 
