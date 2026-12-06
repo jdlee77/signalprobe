@@ -207,7 +207,7 @@
       { maxNativeZoom: 16, maxZoom: 19, attribution: `${label}: <a href="https://www.usgs.gov/the-national-map">USGS The National Map</a>` });
     baseMaps = { 'Topo map': usgs('USGSTopo', 'Topo'), 'Aerial imagery': usgs('USGSImageryOnly', 'Imagery') };
     baseMaps['Topo map'].addTo(map);
-    map.setView([44.0, -120.5], 7);   // Oregon
+    map.setView([39.8, -98.6], 4);   // the lower 48 states, until a drive is open
     map.createPane('cursor').style.zIndex = 650;
   }
 
@@ -1347,7 +1347,7 @@
   function renderHexExports() {
     $('#hex-exports').replaceChildren(
       el('h3', { text: 'Export' }),
-      el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside ODEM.' }),
+      el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside your organization.' }),
       el('div', { class: 'exports' },
         el('button', { text: 'Hex Summaries, all drives (GeoJSON + CSV)', onclick: exportHexSummaries }),
         changeView()
@@ -1359,7 +1359,7 @@
             : el('button', { text: 'This map (GeoJSON)', onclick: () => exportHexMap(hexState.carrier) })));
   }
 
-  const HEX_README = `Drive Test Hex Summaries (Oregon ODEM), from the Drive Test Viewer.
+  const HEX_README = `Drive Test Hex Summaries, from the Drive Test Viewer.
 
 One row per hex, SIM carrier, link type, month and phone placement. Road Hex files use H3
 resolution 10 (about 130 m across), Town Hex files resolution 11 (about 50 m). Excluded drives
@@ -1404,7 +1404,7 @@ medianWithStale, worst10WithStale  the same with stale numbers included
     finally { setBusy(null); }
   }
 
-  const CHANGE_README = `Drive Test Change Map (Oregon ODEM), from the Drive Test Viewer.
+  const CHANGE_README = `Drive Test Change Map, from the Drive Test Viewer.
 
 One row per hex: the same hex in two periods (beforeMonths, afterMonths), for one SIM carrier and
 link type. Excluded drives are left out. GeoJSON (hexagon shapes, for ArcGIS or CalTopo) and CSV.

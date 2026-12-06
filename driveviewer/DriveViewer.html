@@ -917,7 +917,7 @@ body.hex-mode #summary, body.hex-mode #second, body.hex-mode .map-key { display:
 <body>
 <header class="bar">
   <button id="toggle-drives" class="icon" aria-pressed="true" title="Hide the drive list"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="4.5" width="4.5" height="11" fill="currentColor" class="fill"/><line x1="8.5" y1="4" x2="8.5" y2="16" stroke="currentColor" stroke-width="1.5"/></svg></button>
-  <div class="brand">Drive Test Viewer <span class="version">0.9.1</span></div>
+  <div class="brand">Drive Test Viewer <span class="version">0.9.2</span></div>
   <div class="actions">
     <button class="open-folder primary">Open Drive Library folder</button>
     <button class="open-files">Open drive files</button>
@@ -27918,7 +27918,7 @@ const HexLayer = L.Renderer.extend({
       { maxNativeZoom: 16, maxZoom: 19, attribution: `${label}: <a href="https://www.usgs.gov/the-national-map">USGS The National Map</a>` });
     baseMaps = { 'Topo map': usgs('USGSTopo', 'Topo'), 'Aerial imagery': usgs('USGSImageryOnly', 'Imagery') };
     baseMaps['Topo map'].addTo(map);
-    map.setView([44.0, -120.5], 7);   // Oregon
+    map.setView([39.8, -98.6], 4);   // the lower 48 states, until a drive is open
     map.createPane('cursor').style.zIndex = 650;
   }
 
@@ -29058,7 +29058,7 @@ const HexLayer = L.Renderer.extend({
   function renderHexExports() {
     $('#hex-exports').replaceChildren(
       el('h3', { text: 'Export' }),
-      el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside ODEM.' }),
+      el('p', { class: 'muted small', text: 'Hex Summaries hold no times, people or vehicles, so they can be shared outside your organization.' }),
       el('div', { class: 'exports' },
         el('button', { text: 'Hex Summaries, all drives (GeoJSON + CSV)', onclick: exportHexSummaries }),
         changeView()
@@ -29070,7 +29070,7 @@ const HexLayer = L.Renderer.extend({
             : el('button', { text: 'This map (GeoJSON)', onclick: () => exportHexMap(hexState.carrier) })));
   }
 
-  const HEX_README = `Drive Test Hex Summaries (Oregon ODEM), from the Drive Test Viewer.
+  const HEX_README = `Drive Test Hex Summaries, from the Drive Test Viewer.
 
 One row per hex, SIM carrier, link type, month and phone placement. Road Hex files use H3
 resolution 10 (about 130 m across), Town Hex files resolution 11 (about 50 m). Excluded drives
@@ -29115,7 +29115,7 @@ medianWithStale, worst10WithStale  the same with stale numbers included
     finally { setBusy(null); }
   }
 
-  const CHANGE_README = `Drive Test Change Map (Oregon ODEM), from the Drive Test Viewer.
+  const CHANGE_README = `Drive Test Change Map, from the Drive Test Viewer.
 
 One row per hex: the same hex in two periods (beforeMonths, afterMonths), for one SIM carrier and
 link type. Excluded drives are left out. GeoJSON (hexagon shapes, for ArcGIS or CalTopo) and CSV.
