@@ -1,5 +1,5 @@
 // Hex map (V3). Opens dist/DriveViewer.html with a made-up Drive Library of four drives along the
-// same road east of Salem, then checks the hex map: colors, Low Confidence, No Service, stale
+// same road heading east, then checks the hex map: colors, Low Confidence, No Service, stale
 // readings, the month and placement filters, clicking a hex, the exports, and that an excluded drive
 // is left out.
 //   node viewer/build.mjs && node viewer/test/hex.mjs

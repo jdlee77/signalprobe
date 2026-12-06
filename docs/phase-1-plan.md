@@ -4,7 +4,7 @@ Terms in **bold** are defined in `CONTEXT.md`. Decisions behind the design are i
 
 ## What "done" means for Phase 1
 
-A driver can install the app on an ODEM Android phone, sign in with their ArcGIS account, press Start, pick Radios / Phone Placement / Vehicle, drive with the screen off through dead zones, press Stop, and then:
+A driver can install the app on a test Android phone, sign in with their ArcGIS account, press Start, pick Radios / Phone Placement / Vehicle, drive with the screen off through dead zones, press Stop, and then:
 
 1. See every **Reading** from that Drive as colored points in ArcGIS Online, with a pop-up listing all its values — uploaded automatically once back in coverage.
 2. Export that Drive as a GeoJSON file from the phone (even offline) and drop it into CalTopo with the same colors.
@@ -23,7 +23,7 @@ Each milestone ends with something you can hold in your hand and test. You don't
 | Task | Who | Why |
 |---|---|---|
 | Send me your phone list (model, Android version, carrier per SIM) | You | Decides what M1 can test, especially satellite |
-| Create or pick a GitHub home (agency org preferred) | You / IT | So the code and these docs survive this workspace |
+| Create or pick a GitHub home | You / IT | So the code and these docs survive this workspace |
 | Register an "app" in ArcGIS Online to get a **Client ID** | You (I'll give exact clicks) | Lets drivers sign in with their own named accounts. It is not a password, and it's safe to share with me |
 | Create an ArcGIS group, e.g. "Drive Test – Internal" | You | Controls who can see raw Readings |
 | Turn on "Install unknown apps" on one test phone | You | For sideloading test builds |
@@ -102,8 +102,8 @@ Each milestone ends with something you can hold in your hand and test. You don't
 
 Three routes that stress different things:
 
-1. **Urban:** Salem. Lots of cells, handoffs, and 5G.
-2. **Highway:** an I-5 stretch at speed. Tests hex spacing and logging every second.
+1. **Urban:** a city center. Lots of cells, handoffs, and 5G.
+2. **Highway:** an interstate stretch at speed. Tests hex spacing and logging every second.
 3. **Rural/terrain:** Hwy 20 or a Coast Range route. Dead zones, Emergency Only, and satellite fallback.
 
 Phase 1 is done when all three pass the "what done means" list at the top.
@@ -135,7 +135,7 @@ A single web page file, `DriveViewer.html`, opened in Edge or Chrome with nothin
 
   **Checkpoint:** Hex Summaries of all drives open in ArcGIS.
 
-Drives reach the Drive Library from the phone (Share raw data → OneDrive app). Most staff can view the folder; drive test leads can edit it, so only they can exclude drives. The viewer reads raw files from Signal Probe and from the full app. Background maps: free OpenStreetMap maps, plus Esri maps if ODEM provides an ArcGIS key.
+Drives reach the Drive Library from the phone (Share raw data → OneDrive app). Most staff can view the folder; drive test leads can edit it, so only they can exclude drives. The viewer reads raw files from Signal Probe and from the full app. Background maps: free OpenStreetMap maps, plus Esri maps if an ArcGIS key is provided.
 
 ## Data layout (first draft. M1 may change it)
 
@@ -167,7 +167,7 @@ Drives reach the Drive Library from the phone (Share raw data → OneDrive app).
 ## Open items carried from planning
 
 - Phone list (blocks M1)
-- Whether ODEM phones are under device management (affects distribution after Phase 1)
+- Whether the test phones are under device management (affects distribution after Phase 1)
 - GitHub home (needed before M2 so nothing is lost)
 - TAK server admin: open "Drive Test" mission (people who join can only view it; only drive phones add to it), one account and connection package per drive phone, optional automatic mission for chosen groups, about 1 MB per hour per phone allowed (needed before M5b)
 - IT or SharePoint owner: internal "Drive Library" folder for raw drives (staff view, drive test leads edit); OneDrive app on drive phones

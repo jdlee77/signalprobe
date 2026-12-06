@@ -1,4 +1,4 @@
-// Makes a SAMPLE Drive Library: made-up drives along Oregon's Interstates (I-5, I-84, I-82, I-205,
+// Makes a SAMPLE Drive Library: made-up drives along real Interstates (I-5, I-84, I-82, I-205,
 // I-405, I-105) for three carriers (T-Mobile, Verizon, AT&T), to try the Drive Test Viewer's hex map.
 // THE SIGNAL VALUES ARE INVENTED. They are not real coverage and must never go in the real Drive
 // Library, ArcGIS Online, or any report.
@@ -6,9 +6,9 @@
 //   node viewer/sample/make-sample.mjs [output folder]   (default: viewer/sample/out)
 //
 // Writes the drive ZIPs to the folder (36 files, about 29 hours of driving) and also one bundle,
-// SAMPLE-Oregon-Interstates.zip, beside it: the viewer opens that bundle directly ("Open drive files").
+// SAMPLE-Interstates.zip, beside it: the viewer opens that bundle directly ("Open drive files").
 //
-// Roads: oregon-interstates.geojson beside this file (U.S. DOT BTS National Highway Planning Network,
+// Roads: interstates.geojson beside this file (U.S. DOT BTS National Highway Planning Network,
 // public domain, simplified). Each road piece is driven twice, once in September or October and once
 // in November or early December, so most hexes have the 2 drives they need to not be Low Confidence.
 // Each trip has two phones on the dash: phone A with T-Mobile (SIM 1) and Verizon (SIM 2), phone B
@@ -168,7 +168,7 @@ function quality(c, lat, lon, kind, u, p) {
 }
 
 // ---------------------------------------------------------------- one trip
-const SPEED = { Interstate: 29, 'US route': 25, 'Oregon route': 23 };
+const SPEED = { Interstate: 29, 'US route': 25, 'State route': 23 };
 
 function walk(coords, kind) {
   // One position per second along the line, at road speed, slower in town.
@@ -240,7 +240,7 @@ function phoneFiles(pts, kind, startMs, name, carriers, model) {
 }
 
 // ---------------------------------------------------------------- the library
-const roads = JSON.parse(readFileSync(join(here, 'oregon-interstates.geojson'), 'utf8')).features;
+const roads = JSON.parse(readFileSync(join(here, 'interstates.geojson'), 'utf8')).features;
 const MAX_KM = 300;   // a trip is at most about 3-4 hours
 const legs = [];
 for (const f of roads) {
@@ -287,14 +287,14 @@ for (const [pi, pass] of PASSES.entries()) {
 const readme = `SAMPLE DATA - NOT REAL COVERAGE
 
 Every drive here is made up by viewer/sample/make-sample.mjs to try the Drive Test Viewer's hex map.
-The roads are real (Oregon's Interstates, from the U.S. DOT National Highway Planning Network); the
+The roads are real (Interstates, from the U.S. DOT National Highway Planning Network); the
 signal values are invented. Do not copy these files into the real Drive Library, upload them to
 ArcGIS Online, or quote them in any report.
 
 ${files} drive files, ${Math.round(ticks / 3600)} hours of driving, ${legs.length} road trips each driven twice
 (Sep-Oct and Nov-early Dec). Phone A: T-Mobile (SIM 1) + Verizon (SIM 2). Phone B: AT&T.
 
-To use: in the Drive Test Viewer choose "Open drive files" and pick SAMPLE-Oregon-Interstates.zip
+To use: in the Drive Test Viewer choose "Open drive files" and pick SAMPLE-Interstates.zip
 (no need to unzip it), then choose Hex map and a SIM carrier. Reading every drive takes about a
 minute the first time.
 `;
@@ -304,7 +304,7 @@ writeFileSync(join(outDir, 'sample-index.json'), JSON.stringify(index, null, 1))
 // One bundle of every drive, which the viewer opens as is.
 const bundle = { 'README-SAMPLE-DATA.txt': readme };
 for (const { file } of index) bundle[file] = readFileSync(join(outDir, file));
-const bundlePath = join(dirname(outDir), 'SAMPLE-Oregon-Interstates.zip');
+const bundlePath = join(dirname(outDir), 'SAMPLE-Interstates.zip');
 writeFileSync(bundlePath, zip(bundle));
 console.log(`${files} files, ${legs.length} trips x 2 passes, ${Math.round(ticks / 3600)} h of driving, ${(bytes / 1e6).toFixed(1)} MB -> ${outDir}`);
 console.log(`bundle: ${bundlePath}`);

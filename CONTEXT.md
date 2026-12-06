@@ -1,4 +1,4 @@
-# Oregon Cellular Drive Test — Glossary
+# Signal Probe — Glossary
 
 The shared language for this project. Definitions only; how things are built lives elsewhere.
 
@@ -9,10 +9,10 @@ One collection run, from pressing Start to pressing Stop. Records who drove and 
 _Not:_ "session", "trip", "run".
 
 **Collection Profile**
-An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, and the Drive Intake to send raw Drives to. Oregon's is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
+An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, and the Drive Intake to send raw Drives to. Each organization's setup is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
 
 **Agency**
-The organization a Drive was collected for (ODEM, a county sheriff, a fire district, ...), picked at Start from the Collection Profile's list or typed if missing. Kept on the Drive only; never on anything shared. Lets a drive test lead find or exclude one agency's Drives.
+The organization a Drive was collected for (an emergency management office, a county sheriff, a fire district, ...), picked at Start from the Collection Profile's list or typed if missing. Kept on the Drive only; never on anything shared. Lets a drive test lead find or exclude one agency's Drives.
 
 **Excluded Drive**
 A Drive a drive test lead has marked as untrustworthy, with a reason (e.g. wrong Phone Placement, GPS drift). Its Readings are kept but left out of Hex Summaries. The mark is a note kept beside the Drive's file in the Drive Library, so everyone sees it; it records who made each change and when, and removing the exclusion reverses it.
@@ -23,7 +23,7 @@ An automatic warning the Drive Test Viewer raises about a Drive that may be untr
 _Not:_ "error", "rejection".
 
 **Vehicle**
-An entry in ODEM's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description (the usual choice on a Partner Drive). Links a vehicle's Phone Drives to its Router Drives.
+An entry in the organization's maintained list of vehicles (unit number, agency, vehicle type). A Drive names a Vehicle, or "Other / personal vehicle" with a free-text description (the usual choice on a Partner Drive). Links a vehicle's Phone Drives to its Router Drives.
 
 **Router Drive**
 The Drive that Router Readings belong to: one per router per calendar day, created automatically (no one presses Start).
@@ -128,7 +128,7 @@ How old the signal value on a Reading is. The modem refreshes less often than we
 A fixed H3 hexagon cell. Every Reading carries its Hex ID at two sizes: **Road Hex** (H3 res 10, ~66 m edge, ~130 m across) and **Town Hex** (H3 res 11, ~25 m edge, ~50 m across). Same place → same Hex ID forever.
 
 **Hex Summary**
-Aggregated signal for one Hex, per Source, Radio/carrier, Link Type, and calendar month. Holds the **median** and **worst 10%** of the Signal Metric. Contains no times, people, or vehicles, so it may be shared outside ODEM; raw Readings and Drives stay internal.
+Aggregated signal for one Hex, per Source, Radio/carrier, Link Type, and calendar month. Holds the **median** and **worst 10%** of the Signal Metric. Contains no times, people, or vehicles, so it may be shared outside the organization; raw Readings and Drives stay internal.
 
 **Low Confidence**
 A Hex Summary built from fewer than 5 Readings (counted after Reading Spacing) or fewer than 2 Drives.
