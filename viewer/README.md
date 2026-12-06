@@ -1,6 +1,6 @@
 # Drive Test Viewer
 
-One web page file, `DriveViewer.html`, for looking at Signal Probe drives on an ODEM laptop. Open it in Edge or Chrome; there is nothing to install. It reads drives from the **Drive Library** folder and stores nothing. Drive data never leaves the laptop. Only the background map comes from the internet: the U.S. Geological Survey's public topo map and aerial imagery, which need no key. (OpenStreetMap's free map server refuses pages opened as a file, so it is not used.)
+One web page file, `DriveViewer.html`, for looking at Signal Probe drives on a laptop. Open it in Edge or Chrome; there is nothing to install. It reads drives from the **Drive Library** folder and stores nothing. Drive data never leaves the laptop. Only the background map comes from the internet: the U.S. Geological Survey's public topo map and aerial imagery, which need no key. (OpenStreetMap's free map server refuses pages opened as a file, so it is not used.)
 
 ## Using it
 
@@ -60,13 +60,13 @@ Each drive is read once in the background and its hex counts kept in the browser
 
 ## Sample data (made up)
 
-`sample/make-sample.mjs` makes a **sample** set of drives along Oregon's Interstates (I-5, I-84, I-82, I-205, I-405 and I-105) for T-Mobile, Verizon and AT&T. Use it to try the hex map. The roads are real (`sample/oregon-interstates.geojson`, from the U.S. DOT National Highway Planning Network, public domain). **The signal is invented.** Every file and drive name starts with SAMPLE. Never put these files in the real Drive Library or ArcGIS Online.
+`sample/make-sample.mjs` makes a **sample** set of drives along real Interstates (I-5, I-84, I-82, I-205, I-405 and I-105) for T-Mobile, Verizon and AT&T. Use it to try the hex map. The roads are real (`sample/interstates.geojson`, from the U.S. DOT National Highway Planning Network, public domain). **The signal is invented.** Every file and drive name starts with SAMPLE. Never put these files in the real Drive Library or ArcGIS Online.
 
 ```
 node viewer/sample/make-sample.mjs
 ```
 
-This writes 36 drive ZIPs (about 29 hours of driving) to `viewer/sample/out` (not committed), plus one bundle, `viewer/sample/SAMPLE-Oregon-Interstates.zip`. To open them, choose **Open drive files**, pick the bundle, then choose **Hex map**.
+This writes 36 drive ZIPs (about 29 hours of driving) to `viewer/sample/out` (not committed), plus one bundle, `viewer/sample/SAMPLE-Interstates.zip`. To open them, choose **Open drive files**, pick the bundle, then choose **Hex map**.
 
 - Each road is driven twice, in Sep–Oct and in Nov–early Dec.
 - Phone A carries T-Mobile and Verizon; phone B carries AT&T.

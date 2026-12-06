@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, 'out');
 mkdirSync(out, { recursive: true });
 
-// A made-up one-SIM drive heading east from Salem, one tick per second.
+// A made-up one-SIM drive heading east, one tick per second.
 function makeDrive(name, seconds, placement, startIso) {
   const start = Date.parse(startIso);
   const lines = [];

@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, 'out');
 mkdirSync(out, { recursive: true });
 
-// ---- A made-up drive: 10 minutes heading east from Salem. T-Mobile on SIM 1, FirstNet on SIM 2.
+// ---- A made-up drive: 10 minutes heading east. T-Mobile on SIM 1, FirstNet on SIM 2.
 // Minutes 3-5: SIM 1 loses service, then rides satellite for a minute; SIM 2 stays weak.
 function makeDrive() {
   const start = Date.parse('2026-12-04T18:00:00Z');

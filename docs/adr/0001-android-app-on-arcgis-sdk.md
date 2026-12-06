@@ -1,6 +1,6 @@
 # Android app built on Android's own APIs, not ATAK, web, or iOS
 
-Signal metrics (RSRP, RSRQ, SINR) are only readable through Android's telephony APIs: browsers can't read them, and iOS exposes them to no app. Esri's field apps (Field Maps, Survey123, QuickCapture) can't read them and accept no plug-ins that could. So the collector is a custom Android app. It was planned on Esri's ArcGIS Maps SDK for Kotlin, because a clean pipeline into ODEM's ArcGIS Online org mattered more than live team awareness. The app ended up needing no map of its own, so it uses only Android's APIs; ArcGIS remains where its exports are meant to open. ADR 0007 later added an ATAK plugin alongside it.
+Signal metrics (RSRP, RSRQ, SINR) are only readable through Android's telephony APIs: browsers can't read them, and iOS exposes them to no app. Esri's field apps (Field Maps, Survey123, QuickCapture) can't read them and accept no plug-ins that could. So the collector is a custom Android app. It was planned on Esri's ArcGIS Maps SDK for Kotlin, because a clean pipeline into an ArcGIS Online organization mattered more than live team awareness. The app ended up needing no map of its own, so it uses only Android's APIs; ArcGIS remains where its exports are meant to open. ADR 0007 later added an ATAK plugin alongside it.
 
 ## Considered Options
 

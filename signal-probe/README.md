@@ -1,6 +1,6 @@
 # Signal Probe (M1 test app)
 
-A throwaway Android app that records everything a phone reports about its radios, so we learn what real ODEM phones can measure before building the drive test app. See `../docs/phase-1-plan.md`, milestone M1.
+A throwaway Android app that records everything a phone reports about its radios, so we learn what real phones can measure before building the drive test app. See `../docs/phase-1-plan.md`, milestone M1.
 
 It is not the real app: no map on screen and no ArcGIS. It records, and exports files for map apps.
 
@@ -34,7 +34,7 @@ One loop of 30–60 minutes per phone:
 - If a phone has T-Mobile's satellite service, include a place with no towers where the phone shows "T-Mobile SpaceX" / "T-Sat+Starlink".
 - Note roughly when and where you entered and left dead zones. Times are useful.
 
-When you tap **Start recording**, you can name the drive (optional, e.g. "Hwy 20 Sweet Home to Sisters") and must choose where the phone is: **Dash mount**, **Seat/console**, **Pocket/bag** or **External antenna** (the last choice is picked already next time). The placement is saved in `meta.json`; the Drive Test Viewer flags Pocket/bag drives. Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
+When you tap **Start recording**, you can name the drive (optional, e.g. "Highway 20 eastbound") and must choose where the phone is: **Dash mount**, **Seat/console**, **Pocket/bag** or **External antenna** (the last choice is picked already next time). The placement is saved in `meta.json`; the Drive Test Viewer flags Pocket/bag drives. Then tap **Stop**, then **tap the drive under Recordings → Export: Raw data for analysis (ZIP)**. The zip is also saved in `Downloads/SignalProbe`.
 
 **Auto-save (0.11.0).** While recording, the app saves the drive's raw ZIP to `Downloads/SignalProbe` every 15 minutes, and once more when you tap Stop. It is always one file per drive (the same name as "Export: Raw data"), replaced each time, so a long drive never leaves a pile of pieces, and a phone that dies mid-drive loses at most 15 minutes of what is in Downloads. A save is written to a hidden new file first and only then replaces the old one, so a save cut short keeps the previous copy. The recording screen shows when it last saved. A ZIP saved before Stop has `"recording": {"inProgress": true, "savedAt": …}` in its `meta.json`, and the Drive Test Viewer marks it "Saved mid-drive". The ZIP is compressed (a 70-minute drive is about 0.5 MB; about 5 MB for 12 hours); the files on the phone stay plain text, so a dead battery never leaves them unreadable. The phone still records every second: thinning for maps happens in the viewer (Reading Spacing). Auto-save keeps the drive on the phone: it reaches the Drive Library only when shared, as before.
 
