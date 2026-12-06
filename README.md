@@ -1,6 +1,6 @@
-# Signal Probe: Oregon cellular drive test
+# Signal Probe: Cellular drive test
 
-Tools for mapping cellular and satellite direct-to-cell coverage along Oregon roads, for emergency responders. Built for the Oregon Department of Emergency Management (ODEM) Statewide Interoperability program.
+Tools for mapping cellular and satellite direct-to-cell coverage along roads, for emergency responders.
 
 ## What's here
 
