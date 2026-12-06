@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.1 |
-| Built | Dec 6, 2026, from `main` at 981a879 |
-| Checked | the viewer's smoke test passed on this build |
+| Version | 0.9.2 |
+| Built | Dec 6, 2026, from `main` at 969205a plus the 0.9.2 changes (no Oregon or ODEM text) |
+| Checked | the viewer's smoke and hex-map tests passed on this build |
 
 To download it from GitHub, open `DriveViewer.html` here and use **Download raw file** (the arrow button above the file).
 
