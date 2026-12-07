@@ -37,7 +37,9 @@ const parts = {
   'src/viewer.js': safeJs(read('src/viewer.js')),
 };
 
-let html = read('src/DriveViewer.html').replace('/*VERSION*/', version);
+// The tab icon (the Signal Probe pin), inlined so the one-file viewer needs nothing beside it.
+const favicon = 'data:image/svg+xml,' + encodeURIComponent(read('src/favicon.svg').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim());
+let html = read('src/DriveViewer.html').replace('/*VERSION*/', version).replace('/*FAVICON*/', () => favicon);
 for (const [k, v] of Object.entries(parts)) {
   const marker = `/*INLINE:${k}*/`;
   if (!html.includes(marker)) throw new Error('missing ' + marker);
