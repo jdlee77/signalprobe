@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Signal Probe icon: a map pin with two signal arcs above it, white on a dark tile (same art as the ATAK plugin's icon). -->
+  <rect width="100" height="100" rx="11" fill="#121212"/>
+  <g transform="translate(50 50) scale(0.98) translate(-50 -54.75)" fill="#fff">
+    <path fill-rule="evenodd" d="M33 60 A17 17 0 1 1 67 60 A17 17 0 0 1 64.62 68.5 L50 98.25 L35.38 68.5 A17 17 0 0 1 33 60 Z M43.5 60 A6.5 6.5 0 1 0 56.5 60 A6.5 6.5 0 1 0 43.5 60 Z"/>
+    <path d="M27.79 41.36 A29 29 0 0 1 72.21 41.36 M15.53 31.07 A45 45 0 0 1 84.47 31.07" fill="none" stroke="#fff" stroke-width="7.5" stroke-linecap="round"/>
+  </g>
+</svg>
