@@ -2,11 +2,25 @@
 
 Tools for mapping cellular and satellite direct-to-cell coverage along roads, for emergency responders.
 
+## Get it
+
+| Product | Version | Links |
+|---|---|---|
+| **Signal Probe app** (Android 12 or newer) | 0.11.0, test build | [Download the APK](https://github.com/jdlee77/signalprobe/releases/download/app-0.11.0-test/SignalProbe-0.11.0.apk) · [Release notes](https://github.com/jdlee77/signalprobe/releases/tag/app-0.11.0-test) · [How to install](signal-probe/README.md#install-sideload) |
+| **Signal Probe ATAK plugin** (ATAK-CIV 5.6) | 0.1.3, test build | [Download the APK](https://github.com/jdlee77/signalprobe/releases/download/atak-plugin-0.1.3-test/ATAK-Plugin-signalprobe-0.1.3-1-5.6.0-civ-debug.apk) · [Release notes](https://github.com/jdlee77/signalprobe/releases/tag/atak-plugin-0.1.3-test) |
+| **Drive Test Viewer** (Edge or Chrome) | 0.9.2 | [Open it in your browser](https://jdlee77.github.io/driveviewer/) · [Download it](https://github.com/jdlee77/driveviewer) · [Sample drives](https://github.com/jdlee77/driveviewer/tree/main/sample) |
+
+- **The app and the plugin** are test builds on this repo's [Releases page](https://github.com/jdlee77/signalprobe/releases). The repo is private, so their links work only for people with access to it. A newer test build replaces the one linked here.
+- **The plugin** loads only in the developer ATAK-CIV 5.6 from the TAK.gov SDK. Play Store ATAK needs a TAK.gov-signed build, which comes later.
+- **The viewer** is public and needs no install. Drives are opened from your own computer and never uploaded.
+
 ## What's here
 
 | Folder / file | What it is |
 |---|---|
 | [`signal-probe/`](signal-probe/) | **Signal Probe**, the Android test app (milestone M1). It records every radio on the phone once a second with GPS, including T-Satellite, and exports map layers for SARTopo/CalTopo (GeoJSON), ATAK and Google Earth (KMZ), TAK data packages, and raw data. Its README covers install, field testing and exports. |
+| [`viewer/`](viewer/) | The **Drive Test Viewer**'s source, tests and sample-drive maker. Its README covers how to use it. |
+| [`driveviewer/`](driveviewer/) | A ready-to-open copy of the viewer, `DriveViewer.html`. |
 | [`sample-exports/`](sample-exports/) | Example export files built from **made-up** readings, for trying imports before a real drive. |
 | [`docs/phase-1-plan.md`](docs/phase-1-plan.md) | The Phase 1 build plan, milestones M0–M7. |
 | [`docs/adr/`](docs/adr/) | Decision records: why things are built the way they are. |
