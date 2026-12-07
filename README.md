@@ -2,6 +2,8 @@
 
 Tools for mapping cellular and satellite direct-to-cell coverage along roads, for emergency responders.
 
+![The Drive Test Viewer's hex map, built from 36 sample drives along the interstates](docs/images/viewer-hex-map.jpg)
+
 ## Get it
 
 | Product | Version | Links |
@@ -13,6 +15,26 @@ Tools for mapping cellular and satellite direct-to-cell coverage along roads, fo
 - **The app and the plugin** are test builds on this repo's [Releases page](https://github.com/jdlee77/signalprobe/releases). The repo is private, so their links work only for people with access to it. A newer test build replaces the one linked here.
 - **The plugin** loads only in the developer ATAK-CIV 5.6 from the TAK.gov SDK. Play Store ATAK needs a TAK.gov-signed build, which comes later.
 - **The viewer** is public and needs no install. Drives are opened from your own computer and never uploaded.
+
+## The Drive Test Viewer
+
+The viewer opens the drive ZIPs the app and the plugin save and turns them into maps you can read in a browser. Every screenshot here uses the **made-up sample drives** ([`SAMPLE-Interstates.zip`](https://github.com/jdlee77/driveviewer/tree/main/sample)): 36 drives by two phones along the interstates. Download the sample and open it in the viewer to try everything below.
+
+**One drive.** The route on the map, colored by whose network carried the phone, and a timeline of signal strength and service for each SIM. Click a moment on the timeline to see it on the map.
+
+![One sample drive: its route on the map and a signal timeline for each SIM](docs/images/viewer-one-drive.jpg)
+
+**Hex map, up close.** All the drives are combined into hexes about 130 m across, colored by the typical signal for the chosen carrier. Red and black hexes show where coverage gives out, here on the climb through the mountains.
+
+![The hex map zoomed in on a mountain stretch, with hexes going from green to red](docs/images/viewer-hex-zoomed.jpg)
+
+**Compare two carriers.** Drag the slider to see one carrier on each side of the same road, here AT&T on the left and T-Mobile on the right.
+
+![Two carriers side by side on the hex map, split by a slider](docs/images/viewer-compare-carriers.jpg)
+
+**Built-in tour.** The first time you open the viewer, a short tour points out each part of the screen.
+
+![The viewer's first-run tour](docs/images/viewer-tour.jpg)
 
 ## What's here
 
