@@ -18,7 +18,8 @@ For the drive you picked:
   - data checks (green worked, red failed) and seconds without GPS.
 
   Hatched areas mean nothing was recorded. Drag across the timeline to zoom in and double-click to zoom out. Click a moment to see it. The arrow keys step one second, or ten with Shift.
-- **Drive** tab: a summary, the **dead zones** (each stretch where a SIM had no tower service; click one to jump to it), and **exports**.
+- **Drive** tab: a summary, the **dead zones** (each stretch where a SIM had no tower service; click one to jump to it), the **speed tests**, and **exports**.
+- **Speed tests** (drives from app 0.12 and later, 0.10.0): the map has a Speed Test Layer per Speed Profile, "Speed: Standard" and "Speed: Video Uplink", drawn exactly as in the exports. Each test is a square where it started: green Pass, amber Marginal, red Fail, black no connection, larger for a Spot Test. The timeline's **Speed tests** row shows each test for as long as it ran, outlined for a Spot Test. The Drive tab counts the verdicts for each profile and lists every test, cancelled ones included (they're not counted or mapped). Clicking a square, a bar or a list entry shows the test's card on **This moment**: verdicts, download, upload, upload held, latency idle and busy, network, and whether it was outside the FCC's counted hours. The card stays while you step through the seconds the test ran. Verdicts are judged again from the raw numbers with the shared rules.
 - **This moment** tab: everything recorded at the selected second. This covers each SIM's status, strength, network, which report the numbers came from and how old they were, and satellite details, plus position, speed and the data check. It also lists every exported value and the raw recorded line.
 - **Quality**: each drive is checked in the background for Quality Flags (Poor GPS, GPS jumps, Stale readings, Pocket/bag placement, Short drive), using the shared rules' `QualityCheck`. Flags show as badges in the drive list and on the Drive tab, where "Show the first one" jumps to it. Results are kept in the browser, so each drive is checked once. Flags only warn.
 - **Excluding a drive**: a drive test lead can exclude a drive (with a reason, details and their name) or include it again. The decision is saved as `<drive>.review.json` beside the drive's file, so everyone sees it once OneDrive syncs (`docs/adr/0006`). This needs the library opened with "Open Drive Library folder" in Edge or Chrome and edit rights on the folder. Excluded drives are hidden from the list unless "Hide excluded drives" is unchecked.
@@ -56,7 +57,7 @@ Hexes driven in only one period are faint, and can be hidden. Low Confidence in 
 
 Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
 
-**Exports** are the same files the phone makes: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
+**Exports** are the same files the phone makes, Speed Test Layers included: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 
 ## Sample data (made up)
 

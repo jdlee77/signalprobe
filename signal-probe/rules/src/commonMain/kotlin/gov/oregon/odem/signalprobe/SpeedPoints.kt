@@ -36,7 +36,12 @@ object SpeedPoints {
     /** The layer name after the SIM, e.g. "Speed: Standard"; also its file name ending. */
     fun layerName(profile: String) = "Speed: $profile"
 
-    class Collected(val layers: List<MapPoints.Layer>, val skippedNoGps: Int, val cancelled: Int)
+    /**
+     * @param tests every test read, in order, including cancelled ones and ones without GPS
+     * @param testOf which of [tests] each map point shows
+     */
+    class Collected(val layers: List<MapPoints.Layer>, val skippedNoGps: Int, val cancelled: Int,
+                    val tests: List<JsonObject> = emptyList(), val testOf: Map<MapPoints.Point, Int> = emptyMap())
 
     /**
      * @param lines speedtests.jsonl, one test per line
@@ -47,9 +52,12 @@ object SpeedPoints {
         val byLayer = linkedMapOf<Pair<Int, String>, Pair<String, MutableList<MapPoints.Point>>>()
         var noGps = 0
         var cancelled = 0
+        val tests = mutableListOf<JsonObject>()
+        val testOf = HashMap<MapPoints.Point, Int>()
         for (line in lines) {
             if (line.isBlank()) continue
             val t = MapPoints.parse(line) ?: continue
+            tests += t
             if (t.bool("cancelled") == true) { cancelled++; continue }
             val at = place(t)
             if (at == null) { noGps++; continue }
@@ -61,14 +69,29 @@ object SpeedPoints {
             for (profile in listOf(SpeedProfiles.STANDARD, SpeedProfiles.VIDEO_UPLINK)) {
                 if (spotProfile != null && spotProfile != profile) continue
                 val p = point(t, at, profile, drive, slot, carrier, sim, home)
+                testOf[p] = tests.size - 1
                 byLayer.getOrPut(slot to profile) { carrier to mutableListOf() }.second += p
             }
         }
         val layers = byLayer.entries
             .sortedWith(compareBy({ it.key.first }, { if (it.key.second == SpeedProfiles.STANDARD) 0 else 1 }))
             .map { (k, v) -> MapPoints.Layer(k.first, v.first, LinkType.CELL, v.second, layerName(k.second), groups) }
-        return Collected(layers, noGps, cancelled)
+        return Collected(layers, noGps, cancelled, tests, testOf)
     }
+
+    /** Where a test is drawn: where it started, else where it ended; null without GPS. */
+    fun position(t: JsonObject): Pair<Double, Double>? = place(t)
+
+    /** The SIM name a test's layer is titled with, e.g. "T-Mobile". */
+    fun carrierOf(t: JsonObject, homePlmn: Map<Int, String>): String {
+        val sim = t.obj("dataSim") ?: return "SIM"
+        val home = MapStyle.homeNetwork(sim.str("carrier") ?: "SIM", homePlmn[sim.int("slot") ?: 0])
+        return MapPoints.simName(sim, home)
+    }
+
+    /** True when the test is judged against [profile]: automatic tests against both, a Spot Test against its own. */
+    fun judgedFor(t: JsonObject, profile: String): Boolean =
+        t.str("kind") != "spot" || (t.str("profile") ?: SpeedProfiles.STANDARD) == profile
 
     /** Where the test started, or where it ended if the start had no GPS fix. */
     private fun place(t: JsonObject): Pair<Double, Double>? {
@@ -163,7 +186,7 @@ object SpeedPoints {
     }
 
     /** "Pass: 23.4 down / 5.1 up Mbps", "Marginal: holds 5.2 Mbps up", or "No connection (no service)". */
-    private fun title(t: JsonObject, verdict: SpeedProfiles.Verdict?, profile: String): String {
+    fun title(t: JsonObject, verdict: SpeedProfiles.Verdict?, profile: String): String {
         if (verdict == null) return "$NO_CONNECTION (${t.str("failure") ?: "failed"})"
         return if (profile == SpeedProfiles.STANDARD)
             "${verdict.label}: ${mbps(t.double("downMbps"))} down / ${mbps(t.double("upMbps"))} up Mbps"

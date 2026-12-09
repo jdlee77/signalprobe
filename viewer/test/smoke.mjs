@@ -46,7 +46,23 @@ function makeDrive() {
     'device.json': JSON.stringify({ manufacturer: 'Test', model: 'Phone', android: '17',
       sims: [{ slot: 0, carrier: 'T-Mobile', mcc: '310', mnc: '260' }, { slot: 1, carrier: 'FirstNet', mcc: '313', mnc: '100' }] }),
     'meta.json': JSON.stringify({ name: 'Smoke test drive', durationSec: 600 }),
+    'speedtests.jsonl': speedTests(start),
   };
+}
+
+// Speed tests as the app writes them (0.12): a passing one at 1 min, a no-service one in the dead
+// zone, a Video Uplink Spot Test at 7 min, and one cancelled by Stop.
+function speedTests(start) {
+  const sim = { slot: 0, carrier: 'T-Mobile', service: { state: 0, operator: 'T-Mobile' } };
+  const at = (s) => ({ lat: +(44.94 + s * 0.00002).toFixed(6), lon: +(-123.03 + s * 0.00025).toFixed(6), accuracyM: 4 });
+  const test = (s, extra) => JSON.stringify({ kind: 'automatic', profile: null, time: new Date(start + s * 1000).toISOString(), inFccHours: true,
+    start: at(s), end: at(s + 25), dataSim: sim, network: 'LTE', method: 'Full test', server: 'https://speed.example.org', durationMs: 25000, ...extra });
+  return [
+    test(60, { connected: true, latencyIdleMs: 41, downMbps: 23.4, upMbps: 5.1, latencyLoadedMs: 80, jitterLoadedMs: 6, heldUpMbps: 3.2, videoLatencyMs: 85 }),
+    test(200, { connected: false, failure: 'no service', durationMs: 4 }),
+    test(420, { kind: 'spot', profile: 'Video Uplink', connected: true, downMbps: 60, upMbps: 14, heldUpMbps: 9.6, videoLatencyMs: 70, durationMs: 55000 }),
+    test(540, { connected: true, downMbps: 2, upMbps: 0.5, cancelled: true }),
+  ].join('\n') + '\n';
 }
 
 const failures = [];
@@ -101,7 +117,8 @@ const layers = await page.$$eval('.leaflet-control-layers-overlays label', (l) =
 await page.waitForSelector('.leaflet-tile-loaded', { timeout: 20000 }).catch(() => {});
 const tiles = await page.$$eval('.leaflet-tile-loaded', (t) => t.map((x) => x.src));
 check(tiles.length > 0 && tiles.every((u) => u.startsWith('https://basemap.nationalmap.gov/')), `USGS map tiles load (${tiles.length})`);
-check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite']), 'one map layer per SIM and link type: ' + layers.join(', '));
+check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite',
+  'SIM 1 T-Mobile · Speed: Standard', 'SIM 1 T-Mobile · Speed: Video Uplink']), 'one map layer per SIM and link type, then the speed test layers: ' + layers.join(', '));
 const counts = await page.$$eval('.leaflet-control-layers-overlays .count', (c) => c.map((x) => Number(x.textContent)));
 // Map points are painted on one canvas: find a painted spot, then click it.
 const spot = await page.evaluate(() => {
@@ -132,8 +149,23 @@ await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+
 check(/second 201 of 600/.test(await page.textContent('#second')), 'arrow keys step through seconds (dead zone starts at second 181, +20)');
 await page.screenshot({ path: join(out, 'moment.png') });
 
+// Speed tests: listed on the Drive tab with their verdicts; choosing one shows its card.
 await page.click('.tab[data-tab=drive]');
-for (const [i, name, minEntries] of [[0, 'GeoJSON', 2], [1, 'KMZ', 2], [2, 'TAK', 4]]) {
+const speedRows = await page.$$eval('.speed-test', (b) => b.map((x) => x.innerText.replace(/\n/g, ' | ')));
+check(speedRows.length === 4 && /Pass: 23\.4 down \/ 5\.1 up Mbps/.test(speedRows[0]) && /No connection \(no service\)/.test(speedRows[1])
+  && /Spot Test, Video Uplink/.test(speedRows[2]) && /Pass: holds 9\.6 Mbps up/.test(speedRows[2]) && /cancelled/.test(speedRows[3]), 'speed tests listed: ' + speedRows.join('; '));
+const speedSummary = await page.textContent('#summary');
+check(/Standard\s*1 Pass, 1 No connection/.test(speedSummary) && /Video Uplink\s*1 Pass, 1 Fail, 1 No connection/.test(speedSummary), 'speed test counts per profile');
+await page.click('.speed-test >> nth=2');
+await page.waitForSelector('#second .speed-card');
+const card = await page.textContent('#second .speed-card');
+check(/Spot Test \(Video Uplink\)/.test(card) && /Video Uplink: Pass/.test(card) && /9\.6 Mbps over 30 s/.test(card) && !/Standard:/.test(card), 'a speed test\'s card shows its result: ' + card.slice(0, 160));
+await page.keyboard.press('Shift+ArrowRight');
+check(await page.isVisible('#second .speed-card'), 'the card stays while stepping through seconds the test ran');
+await page.screenshot({ path: join(out, 'speed.png') });
+
+await page.click('.tab[data-tab=drive]');
+for (const [i, name, minEntries] of [[0, 'GeoJSON', 4], [1, 'KMZ', 4], [2, 'TAK', 6]]) {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click(`.exports button >> nth=${i}`)]);
   const p = join(out, dl.suggestedFilename());
   await dl.saveAs(p);

@@ -117,9 +117,10 @@
     setBusy(`Opening ${entry.name}…`);
     await nextFrame();
     try {
-      const [ticks, device, meta] = await Promise.all([entry.read('ticks.jsonl'), entry.read('device.json'), entry.read('meta.json')]);
+      const [ticks, device, meta, speedTests] = await Promise.all([entry.read('ticks.jsonl'), entry.read('device.json'), entry.read('meta.json'), entry.read('speedtests.jsonl')]);
       await nextFrame();
       const drive = new Rules.ViewerDrive(ticks, device, meta, entry.runName);
+      drive.addSpeedTests(speedTests);   // app 0.12 and later; older drives have none
       const tl = JSON.parse(drive.timelineJson());
       const layers = JSON.parse(drive.layersJson());
       const icons = JSON.parse(drive.iconsJson());
@@ -158,7 +159,24 @@
       }
     });
     const rows = [...sims.values()].sort((a, b) => a.sim - b.sim);
-    return { entry, drive, bands: tl.bands, secs, times, byTime, rows, layers, icons, deviceInfo, problems: findProblems(rows, secs, times) };
+    const speed = speedTests(drive, times);
+    return { entry, drive, bands: tl.bands, secs, times, byTime, rows, layers, icons, deviceInfo, speed, problems: findProblems(rows, secs, times) };
+  }
+
+  // The Drive's Speed Tests, each with the recorded second it started at ("i") and the color it
+  // shows on the timeline: its Standard verdict, or its own profile's for a Spot Test.
+  function speedTests(drive, times) {
+    const nearest = (t) => {
+      let lo = 0, hi = times.length - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid] < t) lo = mid + 1; else hi = mid; }
+      if (lo > 0 && Math.abs(times[lo - 1] - t) < Math.abs(times[lo] - t)) lo--;
+      return lo;
+    };
+    return JSON.parse(drive.speedJson()).map((s, n) => {
+      const t = Date.parse(s.time);
+      const shown = s.standard || s.video;
+      return Object.assign(s, { n, t, i: Number.isNaN(t) || !times.length ? -1 : nearest(t), color: s.cancelled ? '#9aa1ad' : shown ? shown.color : '#9aa1ad' });
+    });
   }
 
   // Stretches where a SIM had no usable service: the dead zones to explain. Short recoveries
@@ -235,23 +253,29 @@
     }
     // Drawing order, bottom first: SIM 2's larger diamonds, then SIM 1's dots, then satellite rings
     // (hollow) on top of both.
-    const rank = (l) => (l.link === 'Satellite' ? 2 : l.slot === 0 ? 1 : 0);
+    // Speed Test squares go on top of everything.
+    const rank = (l) => (l.link === 'Speed' ? 3 : l.link === 'Satellite' ? 2 : l.slot === 0 ? 1 : 0);
     const ordered = [...m.layers.layers].sort((a, b) => rank(a) - rank(b) || a.slot - b.slot);
     const points = new PointLayer(ordered.map((layer) => ({
       points: layer.features.map((f) => ({
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-        icon: f.icon, scale: f.scale, title: f.properties.title, data: f.properties.time,
+        icon: f.icon, scale: f.scale, title: f.properties.title,
+        data: f.speedTest != null ? 'speed:' + f.speedTest : f.properties.time,
       })),
     })), {
       images,
       // Symbols grow as you zoom in, so a zoomed-out drive doesn't turn into a solid smear.
       sizeAt: symbolBase,
-      onClick: (time) => { const i = m.byTime.get(time); if (i != null) select(i, { pan: false }); },
+      onClick: (data) => {
+        if (String(data).startsWith('speed:')) { selectSpeed(m.speed[+String(data).slice(6)], { pan: false }); return; }
+        const i = m.byTime.get(data); if (i != null) select(i, { pan: false });
+      },
     });
     points.addTo(map);
     mapLayers.push(points);
-    // The layer list keeps its export order (cell layers, then satellite).
-    const listed = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : a.link === 'Cell' ? -1 : 1));
+    // The layer list keeps its export order (cell layers, then satellite, then Speed Test Layers).
+    const linkOrder = { Cell: 0, Satellite: 1, Speed: 2 };
+    const listed = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : linkOrder[a.link] - linkOrder[b.link]));
     for (const layer of listed) {
       const toggle = points.toggleFor(ordered.indexOf(layer)).addTo(map);
       mapLayers.push(toggle);
@@ -297,6 +321,7 @@
       rows.push({ kind: 'stale', r, y, h: TL.small, label: 'No fresh reading' }); y += TL.small + TL.gap;
     }
     rows.push({ kind: 'data', y, h: TL.small, label: 'Data checks' }); y += TL.small + 4;
+    if (state.open.speed.length) { rows.push({ kind: 'speed', y, h: TL.small, label: 'Speed tests' }); y += TL.small + 4; }
     rows.push({ kind: 'gps', y, h: TL.small, label: 'No GPS fix' }); y += TL.small + 6;
     return { rows, height: y + TL.axis };
   }
@@ -377,6 +402,7 @@
       g.fillRect(TL.gutter, row.y, plotW, row.h);
 
       if (row.kind === 'strength') drawStrength(g, row, m, first, last, w, colW);
+      else if (row.kind === 'speed') drawSpeed(g, row, m, w);
       else {
         const best = new Array(cols).fill(null);
         for (let i = first; i <= last; i++) {
@@ -467,6 +493,40 @@
     }
   }
 
+  // Each Speed Test as a bar for as long as it ran (at least a square), in its verdict color.
+  function drawSpeed(g, row, m, w) {
+    for (const s of m.speed) {
+      if (s.i < 0) continue;
+      const x0 = xOf(s.t, w);
+      const x1 = Math.max(x0 + row.h, xOf(s.t + (s.durationS || 0) * 1000, w));
+      if (x1 < TL.gutter || x0 > w - 8) continue;
+      const a = Math.max(TL.gutter, x0), b = Math.min(w - 8, x1);
+      g.fillStyle = s.color;
+      g.fillRect(a, row.y, b - a, row.h);
+      if (s.kind === 'spot') { g.strokeStyle = themeColors().ink; g.lineWidth = 1; g.strokeRect(a + 0.5, row.y + 0.5, b - a - 1, row.h - 1); }
+    }
+  }
+
+  /** The Speed Test drawn at timeline x (within a few pixels), or null. */
+  function speedAt(x, w) {
+    const m = state.open;
+    let best = null, bestD = 6;
+    for (const s of m.speed) {
+      if (s.i < 0) continue;
+      const x0 = xOf(s.t, w), x1 = Math.max(x0 + TL.small, xOf(s.t + (s.durationS || 0) * 1000, w));
+      const d = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+      if (d < bestD) { best = s; bestD = d; }
+    }
+    return best;
+  }
+
+  /** The Speed Test that covers second [i], if one was running then. */
+  function speedDuring(i) {
+    const m = state.open;
+    const t = m.times[i];
+    return m.speed.find((s) => s.i >= 0 && t >= s.t - 500 && t <= s.t + Math.max(1, s.durationS || 0) * 1000 + 500) || null;
+  }
+
   // Stretches with no recording at all (app stopped or phone off), hatched.
   function drawGaps(g, m, first, last, w, rows) {
     const top = TL.top + 14, bottom = rows[rows.length - 1].y + TL.small;
@@ -515,9 +575,9 @@
     c.addEventListener('mouseleave', () => { hoverIndex = -1; $('#tip').hidden = true; if (state.open) drawTimeline(); });
     c.addEventListener('mousedown', (e) => {
       if (!state.open) return;
-      const [x] = local(e);
+      const [x, y] = local(e);
       if (x < TL.gutter) return;
-      drag = { x0: x, x1: x, moved: false };
+      drag = { x0: x, x1: x, y0: y, moved: false };
     });
     window.addEventListener('mouseup', (e) => {
       if (!drag || !state.open) { drag = null; return; }
@@ -529,7 +589,10 @@
         drawTimeline();
         updateZoomNote();
       } else {
-        select(indexAt(tOf(d.x0, w)), { pan: true });
+        const row = layoutRows().rows.find((r) => r.kind === 'speed');
+        const hit = row && d.y0 >= row.y - 3 && d.y0 <= row.y + row.h + 3 ? speedAt(d.x0, w) : null;
+        if (hit) selectSpeed(hit, { pan: true });
+        else select(indexAt(tOf(d.x0, w)), { pan: true });
       }
     });
     c.addEventListener('dblclick', () => { state.view = null; drawTimeline(); updateZoomNote(); });
@@ -559,6 +622,8 @@
       else if (c) lines.push(`SIM ${r.sim}: ${c.dbm != null ? c.dbm + ' dBm, ' : ''}${c.status}${c.network && c.network !== 'None' ? ', ' + c.network : ''}`);
     }
     if (s.dataOk != null) lines.push(`Data check ${s.dataOk ? 'OK' : 'FAILED'}`);
+    const sp = speedDuring(i);
+    if (sp) lines.push(`Speed test: ${speedLine(sp)}`);
     if (s.lat == null) lines.push('No GPS fix');
     tip.textContent = lines.join('\n');
     tip.hidden = false;
@@ -584,6 +649,44 @@
     showTab('second');
   }
 
+  function selectSpeed(s, { pan = true } = {}) {
+    if (!s || s.i < 0) return;
+    select(s.i, { pan });
+  }
+
+  /** "Pass ↓ 23.4 ↑ 5.1 Mbps", or why there's no result. */
+  function speedLine(s) {
+    if (s.cancelled) return 'cancelled (not counted)';
+    const v = s.standard || s.video;
+    return v ? v.title : 'not judged';
+  }
+
+  const mbps = (x) => (x == null ? '—' : `${(+x).toFixed(1)} Mbps`);
+  const ms = (x) => (x == null ? '—' : `${Math.round(x)} ms`);
+
+  function speedCard(s) {
+    const chip = (label, v) => v ? el('span', { class: 'chip', style: `background:${v.color};color:${textOn(v.color)}`, text: `${label}: ${v.verdict}` }) : null;
+    const kind = s.kind === 'spot' ? `Spot Test (${s.profile})` : 'Automatic test';
+    return el('div', { class: 'card speed-card' },
+      el('div', { class: 'card-title', text: `Speed test · SIM ${s.sim} ${s.carrier}` }),
+      el('div', { class: 'status-line' }, ...[chip('Standard', s.standard), chip('Video Uplink', s.video)].filter(Boolean),
+        s.cancelled ? el('span', { class: 'chip', style: 'background:#9aa1ad;color:#111', text: 'Cancelled' }) : null),
+      kv([
+        ['Kind', `${kind} · ${s.method || 'Full test'}`],
+        ['Started', `${fmtTime(s.t, true)}${s.durationS != null ? ` · ran ${s.durationS} s` : ''}`],
+        ['Network', `${s.carrier}${s.network ? ' · ' + s.network : ''}`],
+        s.connected ? ['Download', mbps(s.down)] : ['Result', `No connection (${s.failure || 'failed'})`],
+        s.connected ? ['Upload', mbps(s.up)] : null,
+        s.connected ? ['Upload held', `${mbps(s.held)}${s.kind === 'spot' && s.profile === 'Video Uplink' ? ' over 30 s' : ' (8-second test)'}`] : null,
+        s.connected && (s.latencyIdle != null || s.latencyLoaded != null)
+          ? ['Latency', `${ms(s.latencyIdle)} idle · ${ms(s.latencyLoaded)} busy${s.jitter != null ? ` · jitter ${ms(s.jitter)}` : ''}`] : null,
+        s.connected && s.kind === 'spot' && s.profile === 'Video Uplink' && s.videoLatency != null ? ['Latency while sending', ms(s.videoLatency)] : null,
+        s.cutOff ? ['Note', 'Cut off before the end'] : null,
+        s.inFccHours === false ? ['FCC hours', 'Outside 6 am–10 pm (not counted by the FCC)'] : null,
+        s.lat == null ? ['Position', 'No GPS: not on the map'] : null,
+      ]));
+  }
+
   function renderSecond(i) {
     const m = state.open;
     const s = m.secs[i];
@@ -593,6 +696,8 @@
     box.append(el('div', { class: 'second-head' },
       el('div', { class: 'second-time', text: fmtTime(m.times[i], true) }),
       el('div', { class: 'muted', text: `${fmtDate(m.times[i])} · second ${i + 1} of ${m.secs.length} · ← → to step` })));
+    const sp = speedDuring(i);
+    if (sp) box.append(speedCard(sp));
 
     for (const p of full.points) {
       const band = m.bands[p.colorBand] || '#9E9E9E';
@@ -680,12 +785,40 @@
     }
     box.append(list);
 
+    renderSpeedSummary(box, m);
+
     box.append(el('h3', { text: 'Export this drive' }),
       el('p', { class: 'muted', text: 'The same files the phone makes, with today\'s rules. A TAK package from here replaces the phone\'s copy in TAK.' }),
       el('div', { class: 'exports' },
         el('button', { onclick: () => download('GeoJSON', () => m.drive.geoJsonZip(), `${m.drive.fileBase}-GeoJSON.zip`) , text: 'GeoJSON (CalTopo, ArcGIS)' }),
         el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth)' }),
         el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}-TAK.zip`), text: 'TAK data package' })));
+  }
+
+  // Speed Tests on this drive: a count per verdict for each Speed Profile, then each test.
+  function renderSpeedSummary(box, m) {
+    if (!m.speed.length) return;
+    box.append(el('h3', { text: `Speed tests (${m.speed.length})` }));
+    const count = (key) => {
+      const c = {};
+      for (const s of m.speed) if (s[key]) c[s[key].verdict] = (c[s[key].verdict] || 0) + 1;
+      return ['Pass', 'Marginal', 'Fail', 'No connection'].filter((v) => c[v]).map((v) => `${c[v]} ${v}`).join(', ') || 'none';
+    };
+    const cancelled = m.speed.filter((s) => s.cancelled).length;
+    box.append(kv([
+      ['Standard', count('standard')],
+      ['Video Uplink', count('video')],
+      cancelled ? ['Cancelled', `${cancelled} (not counted)`] : null,
+    ]));
+    const list = el('div', { class: 'problems' });
+    for (const s of m.speed) {
+      list.append(el('button', { class: 'speed-test', onclick: () => { if (s.lat != null) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15)); selectSpeed(s, { pan: false }); } },
+        el('span', { class: 'problem-when' },
+          el('span', { class: 'swatch', style: `background:${s.color}` }),
+          document.createTextNode(`${Number.isNaN(s.t) ? '—' : fmtTime(s.t)} · ${s.kind === 'spot' ? 'Spot Test, ' + s.profile : 'Automatic'}`)),
+        el('span', { class: 'problem-what', text: speedLine(s) })));
+    }
+    box.append(list);
   }
 
   // ---------------------------------------------------------------- Quality and review
