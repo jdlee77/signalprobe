@@ -9,7 +9,7 @@ One collection run, from pressing Start to pressing Stop. Records who drove and 
 _Not:_ "session", "trip", "run".
 
 **Collection Profile**
-An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, and the Drive Intake to send raw Drives to. Each organization's setup is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
+An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, the Drive Intake to send raw Drives to, and the Test Server for Speed Tests. Each organization's setup is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
 
 **Agency**
 The organization a Drive was collected for (an emergency management office, a county sheriff, a fire district, ...), picked at Start from the Collection Profile's list or typed if missing. Kept on the Drive only; never on anything shared. Lets a drive test lead find or exclude one agency's Drives.
@@ -68,6 +68,12 @@ A Speed Test started by hand ("Test here") while stopped, for one place such as 
 **Speed Profile**
 What a Speed Test is judged against: the needs of one kind of user. **Standard** (web, email, maps, voice over data) passes at the federal minimum for the network type. **Video Uplink** (sending live video out, such as a drone pilot's feed) is Pass at 1080p video's needs, Marginal at 720p's, and Fail below. Every automatic Speed Test is judged against every Speed Profile; a Spot Test is run for one. The raw numbers are always kept, so a Speed Test can be judged again against a changed or new Speed Profile.
 _Not:_ "Collection Profile" (an organization's settings), "mission".
+
+**Test Server**
+Where a Speed Test sends and receives its data: the user's or organization's own server (named in the Collection Profile or in the app's settings, and changeable by the user) or the free public M-Lab service, which is offered for Spot Tests only. With neither, no Speed Tests run. Every Speed Test records its Test Server.
+
+**Test Method**
+How a Speed Test moved its data: **Full test** (3 connections at once, the FCC pattern) on the user's own server, or **Short test (M-Lab)** (one 10-second connection). Results of different Test Methods are never mixed on a Hex map, because one connection reads slower than three on the same road.
 
 **Data Budget**
 The most cellular data Speed Tests may use on one Drive, set at Start after a warning that Speed Tests use data. When it is spent, automatic Speed Tests stop for the rest of the Drive, and a Spot Test asks whether to raise it.
