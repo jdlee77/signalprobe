@@ -12,4 +12,5 @@ Speed Tests send and receive data through a small program (a Worker) on a Cloudf
 
 - The tests are web transfers (TCP), so they match RTMP-style video feeds but report no UDP packet loss.
 - Uploads go as several requests of about 25 MB, because a Cloudflare request body is capped at 100 MB on the free and Pro domain plans.
+- The Worker answers only requests carrying the app's key, with a per-phone rate limit; the key can be pulled from the app, so this deters abuse rather than preventing it. It keeps nothing: no results and no IP addresses. Results live only in the Drive file.
 - Results depend on the endpoint, so a Speed Test records which endpoint it used; a Collection Profile can name another one.
