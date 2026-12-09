@@ -43,6 +43,7 @@ The viewer opens the drive ZIPs the app and the plugin save and turns them into 
 | [`signal-probe/`](signal-probe/) | **Signal Probe**, the Android test app (milestone M1). It records every radio on the phone once a second with GPS, including T-Satellite, and exports map layers for SARTopo/CalTopo (GeoJSON), ATAK and Google Earth (KMZ), TAK data packages, and raw data. Its README covers install, field testing and exports. |
 | [`viewer/`](viewer/) | The **Drive Test Viewer**'s source, tests and sample-drive maker. Its README covers how to use it. |
 | [`driveviewer/`](driveviewer/) | A ready-to-open copy of the viewer, `DriveViewer.html`. |
+| [`test-server/`](test-server/) | A free **test server** for speed tests: a Cloudflare Worker you run on your own free account, a guide to running a LibreSpeed server instead, and a script that checks either one. |
 | [`sample-exports/`](sample-exports/) | Example export files built from **made-up** readings, for trying imports before a real drive. |
 | [`docs/phase-1-plan.md`](docs/phase-1-plan.md) | The Phase 1 build plan, milestones M0–M7. |
 | [`docs/adr/`](docs/adr/) | Decision records: why things are built the way they are. |
