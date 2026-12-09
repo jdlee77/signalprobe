@@ -764,12 +764,18 @@ class MainActivity : Activity() {
         val mission = if (toEveryone) null else c.mission
         background("Sending a test point and watching the connection…", {
             val link = TakLink(takDir, c)
-            val check = link.check(LiveFeed.testPoint(mission, loc.latitude, loc.longitude).xml())
+            val point = LiveFeed.testPoint(mission, loc.latitude, loc.longitude)
+            val check = link.check(point.xml())
             if (!check.sent) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
-            check
-        }) { check ->
+            val joined = if (mission != null && check.stayedOpen) {
+                val m = TakMission(takDir, c, mission)
+                try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null) }
+                catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message) }
+            } else null
+            check to joined
+        }) { (check, joined) ->
             AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
-                .setMessage(TestPointReport.text(check, mission, ageMin))
+                .setMessage(TestPointReport.text(check, mission, ageMin, joined))
                 .setPositiveButton("OK", null).show()
         }
     }

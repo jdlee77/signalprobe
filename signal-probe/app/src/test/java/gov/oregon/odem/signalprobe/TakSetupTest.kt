@@ -146,6 +146,11 @@ class TakSetupTest {
         assertTrue(all.contains("(everyone)"))
         assertTrue(all.contains("different groups"))
         assertTrue(all.contains("12 minutes ago"))
+        val added = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = true, error = null))
+        assertTrue(added.contains("had no Drive Test mission, so this phone created it"))
+        assertTrue(added.contains("open Data Sync, join Drive Test"))
+        val refused = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = false, error = "Nope."))
+        assertTrue(refused.contains("was not added to the Drive Test mission: Nope."))
     }
 
     @Test fun aServerThePackageDoesNotVouchForIsRefused() {

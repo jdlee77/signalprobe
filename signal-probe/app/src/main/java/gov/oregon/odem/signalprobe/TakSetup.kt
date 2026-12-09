@@ -49,6 +49,8 @@ data class TakConfig(
     val enrollPort: Int = 8446,
     val mission: String = "Drive Test",
     val account: String? = null,
+    /** The server's web and mission service (Data Sync), which takes this phone's certificate. */
+    val apiPort: Int = 8443,
 ) {
     val ready get() = protocol == "tcp" || clientFile != null
 
@@ -56,13 +58,14 @@ data class TakConfig(
         .put("description", description).put("trustFile", trustFile ?: JSONObject.NULL)
         .put("trustPassword", trustPassword ?: JSONObject.NULL).put("clientFile", clientFile ?: JSONObject.NULL)
         .put("clientPassword", clientPassword ?: JSONObject.NULL).put("enroll", enroll).put("enrollPort", enrollPort)
-        .put("mission", mission).put("account", account ?: JSONObject.NULL)
+        .put("mission", mission).put("account", account ?: JSONObject.NULL).put("apiPort", apiPort)
 
     companion object {
         fun fromJson(o: JSONObject) = TakConfig(
             o.getString("host"), o.getInt("port"), o.getString("protocol"), o.optString("description"),
             o.str("trustFile"), o.str("trustPassword"), o.str("clientFile"), o.str("clientPassword"),
             o.optBoolean("enroll"), o.optInt("enrollPort", 8446), o.optString("mission", "Drive Test"), o.str("account"),
+            o.optInt("apiPort", 8443),
         )
         private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }
     }
@@ -80,6 +83,13 @@ object TakSetup {
     fun save(dir: File, c: TakConfig) { dir.mkdirs(); File(dir, CONFIG).writeText(c.toJson().toString(2)) }
 
     fun remove(dir: File) { dir.listFiles()?.forEach { it.delete() } }
+
+    /** This phone's device name to the TAK server: random, kept with the setup, names no one. */
+    fun clientUid(dir: File): String {
+        val f = File(dir, "client-uid")
+        f.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return ("signalprobe-" + UUID.randomUUID().toString().take(13)).also { dir.mkdirs(); f.writeText(it) }
+    }
 
     /**
      * Reads a connection data package and stores what it needs in [dir] (app-private storage).
