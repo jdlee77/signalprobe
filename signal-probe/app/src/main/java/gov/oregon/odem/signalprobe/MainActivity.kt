@@ -46,6 +46,9 @@ class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var recordBtn: Button
+    /** "Test here": a Spot Test, shown while recording with speed tests on. */
+    private lateinit var testHereBtn: Button
+    private var spotDialog: AlertDialog? = null
     private lateinit var statusCard: TextView
     private lateinit var recordingsList: LinearLayout
     /** Name typed at Start, held while Android asks for permissions. */
@@ -53,6 +56,8 @@ class MainActivity : Activity() {
     /** Live Feed interval chosen at Start (0 = off). */
     private var pendingLive = 0
     private var pendingPlacement: String? = null
+    /** Data Budget chosen at Start in MB (0 = speed tests off). */
+    private var pendingSpeedMb = 0
     private var shownRunning: Boolean? = null
 
     private val needed = buildList {
@@ -101,6 +106,15 @@ class MainActivity : Activity() {
             setOnClickListener { if (ProbeState.running) ProbeService.stop(this@MainActivity) else askNameThenStart() }
         }
 
+        testHereBtn = Button(this).apply {
+            text = "Test here (speed test)"
+            textSize = 16f
+            isAllCaps = false
+            minHeight = dp(52)
+            visibility = View.GONE
+            setOnClickListener { askSpotTest() }
+        }
+
         statusCard = TextView(this).apply {
             textSize = 15f
             setLineSpacing(0f, 1.15f)
@@ -115,6 +129,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(24))
             addView(header)
             addView(recordBtn, spaced(20))
+            addView(testHereBtn, spaced(10))
             addView(sectionLabel("LIVE STATUS"), spaced(24))
             addView(statusCard, spaced(8))
             addView(sectionLabel("RECORDINGS · tap one to export, rename, or delete"), spaced(24))
@@ -158,6 +173,8 @@ class MainActivity : Activity() {
                 refreshRecordings()
             }
             statusCard.text = styledStatus(ProbeState.status)
+            testHereBtn.visibility = if (running && ProbeState.speedBudget != null) View.VISIBLE else View.GONE
+            showSpotProgress()
             ui.postDelayed(this, 1000)
         }
     }
@@ -319,6 +336,35 @@ class MainActivity : Activity() {
             text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
                 else "Coverage is visible to everyone on the TAK server's ${tak.mission} mission. Name the route, not people."
         }
+        // Speed tests (docs/adr/0009): off until turned on here, with a warning and a Data Budget.
+        val server = prefs.getString("speedServer", null)
+        val budgets = SpeedRules.BUDGETS_MB
+        val speedSwitch = Switch(this).apply {
+            text = "Run speed tests (uses mobile data)"
+            isChecked = server != null && prefs.getBoolean("speedOn", false)
+            isEnabled = server != null
+        }
+        val budgetGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            budgets.forEachIndexed { i, mb -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = SpeedRules.budgetLabel(mb) }) }
+            check(budgets.indexOf(prefs.getInt("speedBudgetMb", SpeedRules.DEFAULT_BUDGET_MB)).coerceAtLeast(0) + 1)
+        }
+        val speedHint = TextView(this).apply { textSize = 13f; alpha = 0.75f }
+        val budgetLabel = sectionLabel("DATA BUDGET FOR THIS DRIVE")
+        fun showSpeed() {
+            val on = speedSwitch.isChecked
+            budgetGroup.visibility = if (on) View.VISIBLE else View.GONE
+            budgetLabel.visibility = budgetGroup.visibility
+            speedHint.text = when {
+                server == null -> "Set a test server first (Settings at the top)."
+                !on -> "Off. Speed tests measure download, upload and delay on the data SIM."
+                else -> "Speed tests use real mobile data: about 50-150 MB each on a fast connection, more on 5G. " +
+                    "One runs in each new area (about 1 km), at least 2 minutes apart. They stop when this " +
+                    "Data Budget is used; you're warned at 80%. Only the data SIM is tested."
+            }
+        }
+        speedSwitch.setOnCheckedChangeListener { _, _ -> showSpeed() }
+        showSpeed()
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field)
@@ -327,6 +373,11 @@ class MainActivity : Activity() {
             addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(liveHint, spaced(4))
+            addView(sectionLabel("SPEED TESTS"), spaced(20))
+            addView(speedSwitch, spaced(4))
+            addView(budgetLabel, spaced(10))
+            addView(budgetGroup, spaced(4))
+            addView(speedHint, spaced(4))
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Name this drive")
@@ -341,8 +392,11 @@ class MainActivity : Activity() {
             pendingName = field.text.toString().trim().ifEmpty { null }
             pendingPlacement = picked.label
             pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
+            val budgetMb = budgets.getOrElse(budgetGroup.checkedRadioButtonId - 1) { SpeedRules.DEFAULT_BUDGET_MB }
+            pendingSpeedMb = if (server != null && speedSwitch.isChecked) budgetMb else 0
             prefs.edit().putString("placement", picked.label).apply {
                 if (tak != null) putInt("liveInterval", pendingLive)
+                if (server != null) putBoolean("speedOn", speedSwitch.isChecked).putInt("speedBudgetMb", budgetMb)
             }.apply()
             dialog.dismiss()
             start()
@@ -352,7 +406,7 @@ class MainActivity : Activity() {
     private fun start() {
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
-        ProbeService.start(this, pendingName, pendingLive, pendingPlacement)
+        ProbeService.start(this, pendingName, pendingLive, pendingPlacement, pendingSpeedMb)
         shownRunning = null
         ui.postDelayed({ refreshRecordings() }, 1500)
     }
@@ -363,6 +417,78 @@ class MainActivity : Activity() {
         val core = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_PHONE_STATE)
         if (core.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) start()
         else Toast.makeText(this, "Signal Probe needs precise location and phone permissions to read signal.", Toast.LENGTH_LONG).show()
+    }
+
+    // ---------- Spot Test ("Test here") ----------
+
+    private fun askSpotTest() {
+        val budget = ProbeState.speedBudget ?: return
+        if (ProbeState.spotRunning != null) { showSpotProgress(); return }
+        if (budget.left <= 0) {
+            AlertDialog.Builder(this)
+                .setTitle("Data Budget spent")
+                .setMessage("${budget.line()}.\n\nRaise the budget by 1 GB to run this test? Automatic tests also start again.")
+                .setPositiveButton("Raise by 1 GB") { _, _ -> ProbeService.raiseBudget(this, 1000); ui.postDelayed({ askSpotTest() }, 500) }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Test here")
+            .setItems(arrayOf(
+                "Standard: web, email, maps (about 25 seconds)",
+                "Video Uplink: sending live video, such as a drone feed (about 55 seconds)",
+            )) { _, which ->
+                ProbeService.spotTest(this, video = which == 1)
+                ProbeState.spotRunning = if (which == 1) "Video Uplink" else "Standard"
+                showSpotProgress()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Keeps the Spot Test's progress or result on screen; called every second by [refresh]. */
+    private fun showSpotProgress() {
+        val result = ProbeState.spotResult
+        if (result != null) {
+            ProbeState.spotResult = null
+            spotDialog?.dismiss(); spotDialog = null
+            showSpotResult(result)
+            return
+        }
+        val running = ProbeState.spotRunning
+        if (running == null) { spotDialog?.dismiss(); spotDialog = null; return }
+        if (spotDialog?.isShowing == true) return
+        spotDialog = AlertDialog.Builder(this)
+            .setTitle("Testing here: $running")
+            .setMessage("Measuring download, upload and delay on the data SIM. Keep the phone still." +
+                if (running == "Video Uplink") "\n\nThe last 30 seconds send a steady upload, like a video feed." else "")
+            .setCancelable(false)
+            .setNegativeButton("Cancel test") { _, _ -> ProbeService.cancelSpotTest(this) }
+            .show()
+    }
+
+    private fun showSpotResult(r: org.json.JSONObject) {
+        fun n(k: String, unit: String) = r.optDouble(k).takeIf { !it.isNaN() }?.let { "%.1f $unit".format(it) } ?: "--"
+        val v = r.optJSONObject("verdicts")
+        val text = if (!r.optBoolean("connected", false)) {
+            "No connection: ${r.optString("failure", "the test could not reach the server")}."
+        } else buildString {
+            append("Download: ${n("downMbps", "Mbps")}\nUpload: ${n("upMbps", "Mbps")}\n")
+            append("Delay: ${n("latencyIdleMs", "ms")} idle, ${n("latencyLoadedMs", "ms")} while busy\n")
+            if (r.has("steadyUpload")) append("Steady upload (30 s): held ${n("heldUpMbps", "Mbps")}, delay ${n("videoLatencyMs", "ms")}\n")
+            append("Network: ${r.optString("network")}\n\n")
+            v?.let {
+                append("Standard: ${it.optString("standard")} (needs ${if (r.optString("network").startsWith("5G")) "7" else "5"} down / 1 up Mbps)\n")
+                append("Video Uplink: ${it.optString("videoUplink")} (Pass: 9 Mbps held, 100 ms; Marginal: 4 Mbps)")
+            }
+            if (r.optBoolean("cancelled")) append("\n\nCancelled before the end: numbers cover what ran.")
+            if (r.optBoolean("cutOff")) append("\n\nOne direction failed part way.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Speed test result")
+            .setMessage(text + "\n\n" + (ProbeState.speedBudget?.line() ?: ""))
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     // ---------- About ----------
@@ -395,8 +521,7 @@ class MainActivity : Activity() {
             addView(para("Signal Probe records what this phone reports about every radio, once a second, " +
                 "with GPS: cellular signal (RSRP, RSRQ, SINR), service status, network type, and satellite " +
                 "direct-to-cell (such as T-Satellite)."), spaced(12))
-            addView(para("It is the first step toward Oregon's cellular drive test app, which will map " +
-                "coverage along roads for emergency responders."), spaced(10))
+            addView(para("It maps cellular coverage and data speed along roads for emergency responders."), spaced(10))
             addView(para("Drives stay on this phone until you export or delete them. Exports: SARTopo / " +
                 "CalTopo (GeoJSON), TAK and Google Earth (KMZ), TAK data package, and raw data (ZIP)."), spaced(10))
             addView(para("Uses the H3 hexagon library by Uber (Apache 2.0 license).", 13f).apply { alpha = 0.65f }, spaced(10))
@@ -561,10 +686,33 @@ class MainActivity : Activity() {
             text = "Keep screen on while the app is open"
             isChecked = prefs.getBoolean("keepScreenOn", false)
         }
+        val serverField = EditText(this).apply {
+            setSingleLine(); hint = "https://your-test-server"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(prefs.getString("speedServer", "").orEmpty())
+        }
+        val keyField = EditText(this).apply {
+            setSingleLine(); hint = "Key (only if the server has one)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setText(prefs.getString("speedKey", "").orEmpty())
+        }
+        val checkBtn = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Check server"; isAllCaps = false
+            setOnClickListener { checkServer(serverField.text.toString(), keyField.text.toString()) }
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), 0)
-            addView(sectionLabel("APPEARANCE"))
+            addView(sectionLabel("SPEED TEST SERVER"))
+            addView(TextView(this@MainActivity).apply {
+                text = "A LibreSpeed-compatible server of your own, such as a free Cloudflare Worker " +
+                    "(see test-server in the Signal Probe project). Must start with https://. Leave empty for no speed tests."
+                textSize = 13f; alpha = 0.7f
+            }, spaced(4))
+            addView(serverField, spaced(4))
+            addView(keyField, spaced(4))
+            addView(checkBtn, spaced(0))
+            addView(sectionLabel("APPEARANCE"), spaced(20))
             addView(group, spaced(4))
             addView(sectionLabel("WHILE DRIVING"), spaced(20))
             addView(keepOn, spaced(4))
@@ -575,8 +723,14 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Settings")
-            .setView(body)
+            .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Done") { _, _ ->
+                val typed = serverField.text.toString()
+                if (typed.isBlank()) prefs.edit().remove("speedServer").remove("speedKey").apply()
+                else try {
+                    prefs.edit().putString("speedServer", SpeedRules.serverAddress(typed))
+                        .putString("speedKey", keyField.text.toString().trim()).apply()
+                } catch (e: IllegalArgumentException) { toast("Test server not saved: ${e.message}") }
                 val theme = group.checkedRadioButtonId - 1
                 val themeChanged = theme != prefs.getInt("theme", 0)
                 prefs.edit().putInt("theme", theme).putBoolean("keepScreenOn", keepOn.isChecked).apply()
@@ -585,6 +739,34 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /** What the test server's Check button does: a few latency checks and a 1 MB download, on whatever network the phone is using. */
+    private fun checkServer(address: String, key: String) {
+        val server = try { SpeedRules.serverAddress(address) } catch (e: IllegalArgumentException) { toast(e.message ?: "Not a valid address."); return }
+        val wait = AlertDialog.Builder(this).setMessage("Checking $server…").setCancelable(false).show()
+        Thread {
+            val t = SpeedTester(server, key.trim().ifEmpty { null }, open = { it.openConnection() as java.net.HttpURLConnection })
+            val pings = (1..3).mapNotNull { t.ping() }
+            val download = try {
+                val c = java.net.URL(SpeedRules.endpoint(server, "garbage", key.trim().ifEmpty { null }, "&ckSize=1"))
+                    .openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 10000
+                val code = c.responseCode
+                val bytes = if (code in 200..299) c.inputStream.use { it.readBytes().size } else -1
+                c.disconnect()
+                if (code == 403) "refused: wrong or missing key" else if (bytes == 1_048_576) "ok" else "unexpected reply (HTTP $code, $bytes bytes)"
+            } catch (e: Exception) { "failed: ${e.javaClass.simpleName}" }
+            ui.post {
+                wait.dismiss()
+                val good = pings.isNotEmpty() && download == "ok"
+                AlertDialog.Builder(this)
+                    .setTitle(if (good) "Test server works" else "Test server problem")
+                    .setMessage(if (good) "$server answered in ${SpeedRules.median(pings)!!.toInt()} ms and sent test data correctly. Tap Done to save it."
+                        else "Latency check: ${if (pings.isEmpty()) "no answer" else "ok"}\nTest download: $download\n\nCheck the address and key. See test-server/README.md in the Signal Probe project.")
+                    .setPositiveButton("OK", null).show()
+            }
+        }.start()
     }
 
     private fun applyKeepScreenOn() {

@@ -89,6 +89,7 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 **Settings** (top right):
 - Appearance: match the phone's light/dark setting (default), or force Light or Dark.
 - Keep screen on while the app is open. Recording continues with the screen off either way.
+- Speed test server: the address of your test server (must start with `https://`), and its key if it has one. **Check server** tries it. See [Speed tests](#speed-tests-012).
 
 ## About
 
@@ -114,6 +115,30 @@ Then tap **Send test point** and check that "Signal Probe test point" appears in
 Replaying the first real drive (70 min, 30 s interval) gave 125 Live Updates and 5 Catch-up Updates, about 100 KB per hour.
 
 **Not in the trial yet:** posting the full TAK package to the mission at Stop, and queueing it when there's no signal (planned for M5b). The sign-in and certificate steps follow the standard TAK server sign-in service and are tested against a stand-in server, not yet against a real TAK server.
+
+## Speed tests (0.12)
+
+Measures how fast data moves on the **data SIM** (the one Android uses for mobile data): download, upload, and delay (latency) both idle and while the connection is busy. Design: [ADR 0009](../docs/adr/0009-users-choose-the-speed-test-server.md) and the glossary's Speed Test, Spot Test, Speed Profile and Data Budget.
+
+**Set up once:** Signal Probe runs no server of its own. Set up a free test server (a Cloudflare Worker on your own free account, or a LibreSpeed server) with [`test-server/README.md`](../test-server/README.md), then put its `https://` address in **Settings** and tap **Check server**.
+
+**On a drive:** at Start, turn on **Run speed tests**. The screen warns that tests use mobile data, and you choose a **Data Budget** for the drive (500 MB, 1, 2, 5 or 10 GB; 2 GB by default). Then:
+- **Automatic tests** run once in each new area about 1 km across (an H3 resolution 8 cell, the size the FCC counts tests in), at least 2 minutes apart. Each is a Full test: 10 latency checks, then 8 seconds of download and 8 of upload over 3 connections at once, in 4 MB requests, with a latency check every 250 ms during each. The first second of each direction is ramp-up and left out of the speed.
+- **Test here** (below Start/Stop while recording) runs a Spot Test where you are. **Standard** is the Full test (about 25 s). **Video Uplink** adds 30 seconds of steady upload on one connection, like a single video feed (about 55 s in all). A results screen shows the numbers and verdicts.
+- Tests always go over **cellular**, even with Wi-Fi on. None run over **satellite**. With **no service** a test is recorded as a failure without using data.
+- The status card shows the last result and the data used. The app warns at **80%** of the budget. When it's spent, automatic tests stop; **Test here** offers to raise it by 1 GB.
+
+**Verdicts** (every test is judged against both Speed Profiles; the raw numbers are always kept):
+| Speed Profile | Pass | Marginal | Fail |
+|---|---|---|---|
+| Standard | at least 5 Mbps down and 1 up on 4G; 7 and 1 on 5G (FCC minimums) | — | below that |
+| Video Uplink | upload held at 9 Mbps or more with delay under load of 100 ms or less (1080p) | upload held at 4 Mbps or more (720p) | below 4 Mbps |
+
+"Held" is the speed that 90% of the test's seconds reached, so one fast burst doesn't count as a steady feed.
+
+**Data used:** depends on the connection. At 100 Mbps down and 20 up, a Full test moves about 120 MB.
+
+**Not yet:** the M-Lab choice for Spot Tests without a server of your own, speed results in the map exports and the Drive Test Viewer, and sending them over the Live Feed. Those are the next build steps.
 
 ## Satellite (T-Satellite and similar)
 
@@ -143,7 +168,8 @@ Exports re-judge every reading with these rules, so drives recorded by older ver
 
 - `device.json`: phone model, Android version, SIMs, hexagon library status
 - `ticks.jsonl`: one line per second: GPS, per-SIM signal and service state, every visible cell
-- `events.jsonl`: one line per modem update, refresh request, satellite change, or data check
+- `events.jsonl`: one line per modem update, refresh request, satellite change, data check, or speed test summary
+- `speedtests.jsonl`: one line per speed test, when they're on: kind (automatic or Spot Test), time, start and end position, the data SIM's carrier, network and signal, server, idle and loaded latency, download and upload with per-second speeds, verdicts, whether it was in the FCC's counted hours (6 am to 10 pm), and the Data Budget used so far
 
 Roughly 5–15 MB per hour on the phone, depending on how many cells are visible; the raw ZIP is about 20 times smaller.
 
