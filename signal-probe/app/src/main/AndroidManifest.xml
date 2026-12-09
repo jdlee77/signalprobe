@@ -21,6 +21,11 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/ProbeTheme">
 
+        <!-- Lets Google Play services fetch its QR code scanner when the app is installed, not at first use. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

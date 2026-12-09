@@ -107,9 +107,21 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 
 Sends coverage to a TAK server while you drive, so people in the **Drive Test** mission watch it being mapped. Drivers don't need ATAK. Viewers follow the one-page guide "See Drive Test Coverage in ATAK".
 
-**Set up the phone once:** tap **TAK** at the top and import the connection package (.zip) your TAK admin made for this phone.
+**Set up the phone once:** tap **TAK** at the top, then either **Scan QR code** (0.14) or import the connection package (.zip) your TAK admin made for this phone.
 - If the package includes the phone's certificate, it's ready.
 - If it asks to sign in, enter the phone's TAK username and password once. The server issues the phone its own certificate, and the password is not stored.
+
+**QR codes (0.14).** Signal Probe reads the same setup codes as ATAK and iTAK. It uses Google's code scanner, so it needs Google Play services and no camera permission; the scanner downloads once.
+| Code | Looks like | What happens |
+|---|---|---|
+| ATAK sign-in | `tak://com.atakmap.app/enroll?host=…&username=…&token=…` | Asks "Connect to … as …?", then signs in once and gets the phone's certificate. The host may include a port and protocol (`host:8089:ssl`). |
+| ATAK package | `tak://com.atakmap.app/import?url=…` | Asks before downloading the connection package, then imports it as if picked from the phone. The link must be https. |
+| iTAK | `TAK Server,tak.example.org,8089,ssl` | Fills in the server, then asks for the username and password. |
+| ATAK settings | `tak://com.atakmap.app/preference?…` | Explains that it only changes ATAK's settings. |
+- **Trusting the server.** A QR code carries no server certificate. A server with a public certificate connects without a question. Otherwise the app shows the certificate's fingerprint (SHA-256) before sending anything: tap **Trust** only if your TAK admin confirms it. It is then remembered for this setup.
+- **A sign-in code holds the password as plain text.** Treat it like the password: don't post it, prefer one-time tokens, and use it once. The app uses it to get the certificate and never stores it.
+- **Best for admins:** a package code that links to an auto-enrollment package (it includes the server's certificate, so there's no fingerprint question, and the code holds no password). [qrtak](https://joshuafuller.github.io/qrtak/), a free community tool, makes both the codes and the packages; Signal Probe reads its package layout and fills in the username it includes.
+- QUIC connections aren't supported. A scan that's cancelled or fails keeps the current setup.
 
 Then tap **Send test point** and check that "Signal Probe test point" appears in the mission. It fades after 5 minutes. The mission name can be changed on the same screen (default "Drive Test").
 

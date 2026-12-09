@@ -184,6 +184,92 @@ class TakSetupTest {
         } finally { https.close() }
     }
 
+    /**
+     * QR sign-in code with no package: the server's own certificate isn't trusted by the phone, so its
+     * fingerprint is shown; once confirmed, sign-in and the CoT connection both work.
+     */
+    @Test fun qrSignInTrustsAConfirmedServerThenEnrolls() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val https = MiniHttps(certs) { path, _, _, body ->
+            when (path) {
+                "/Marti/api/tls/config" -> 200 to """<?xml version="1.0"?><ns2:certificateConfig xmlns:ns2="com.bbn.marti.config"><nameEntries>
+                    <nameEntry name="O" value="Test"/></nameEntries></ns2:certificateConfig>""".toByteArray()
+                "/Marti/api/tls/signClient/v2" -> {
+                    val csr = File(certs.dir, "phone.csr")
+                    csr.writeText("-----BEGIN NEW CERTIFICATE REQUEST-----\n" + String(body).chunked(64).joinToString("\n") + "\n-----END NEW CERTIFICATE REQUEST-----\n")
+                    val cer = File(certs.dir, "phone.cer"); certs.signCsr(csr, cer)
+                    fun b64(f: File) = f.readText().lines().filter { !it.startsWith("-----") }.joinToString("")
+                    200 to JSONObject().put("signedCert", b64(cer)).put("ca0", b64(certs.caCert)).toString().toByteArray()
+                }
+                else -> 404 to ByteArray(0)
+            }
+        }
+        try {
+            FakeTakServer(certs).use { server ->
+                val code = TakQr.parse("tak://com.atakmap.app/enroll?host=127.0.0.1%3A${server.port}%3Assl&username=drivephone1&token=secret") as TakCode.SignIn
+                val cert = TakSetup.serverCertificate(code.host, https.port)
+                assertFalse("a self-made certificate isn't trusted by the phone's list", cert.trusted)
+                assertEquals(95, cert.fingerprint.length)   // 32 bytes as AB:CD:…
+                val dir = tmp.newFolder("tak-new")
+                val c = TakSetup.fromCode(dir, code.host, code.port, code.protocol, code.host, code.username).copy(enrollPort = https.port)
+                assertFalse(c.ready)
+                // Without the person's confirmation, signing in is refused before any password is sent.
+                try { TakSetup.enroll(dir, c, code.username!!, code.token!!); fail() } catch (_: Exception) {}
+                val trusted = TakSetup.trustServer(dir, c, cert)
+                val done = TakSetup.enroll(dir, trusted, code.username!!, code.token!!)
+                assertTrue(done.ready)
+                assertFalse("password must not be stored", File(dir, "tak.json").readText().contains("secret"))
+
+                val live = tmp.newFolder("tak")
+                File(live, "old.txt").writeText("old setup")
+                TakSetup.replace(dir, live)
+                assertFalse(File(live, "old.txt").exists()); assertFalse(dir.exists())
+                val link = TakLink(live, TakSetup.load(live)!!)
+                assertTrue(link.lastError ?: "", link.send(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml()))
+                assertNotNull(server.got.poll(10, TimeUnit.SECONDS))
+                link.close()
+            }
+        } finally { https.close() }
+    }
+
+    /** QR package code: the package downloads from a server whose certificate the person confirmed. */
+    @Test fun qrPackageDownloadsFromAConfirmedServer() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val pkg = zip("certs/config.pref" to pref("tak.example.org:8089:ssl", """
+                <entry key="caLocation0" class="class java.lang.String">certs/caCert.p12</entry>
+                <entry key="caPassword0" class="class java.lang.String">atakatak</entry>
+                <entry key="username0" class="class java.lang.String">drivephone1</entry>
+                <entry key="enrollForCertificateWithTrust0" class="class java.lang.Boolean">true</entry>""").toByteArray(),
+            "certs/caCert.p12" to certs.trust.readBytes())
+        val https = MiniHttps(certs) { path, _, _, _ ->
+            when (path) { "/phone.zip" -> 200 to pkg; "/locked.zip" -> 401 to ByteArray(0); else -> 404 to ByteArray(0) }
+        }
+        try {
+            val cert = TakSetup.serverCertificate("127.0.0.1", https.port)
+            assertFalse(cert.trusted)
+            val url = "https://127.0.0.1:${https.port}/phone.zip"
+            // Not confirmed: the phone's own list refuses the server.
+            try { TakSetup.download(url, null); fail() } catch (e: TakSetupException) { assertTrue(e.message!!.contains("secure connection")) }
+            val c = TakSetup.importPackage(TakSetup.download(url, cert), tmp.newFolder("tak"))
+            assertEquals("tak.example.org", c.host)
+            assertTrue(c.enroll); assertFalse(c.ready)
+            assertEquals("the package's username fills in the sign-in box", "drivephone1", c.account)
+            try { TakSetup.download("https://127.0.0.1:${https.port}/locked.zip", cert); fail() } catch (e: TakSetupException) { assertTrue(e.message!!.contains("needs a sign-in")) }
+            try { TakSetup.download("https://127.0.0.1:${https.port}/gone.zip", cert); fail() } catch (e: TakSetupException) { assertTrue(e.message!!.contains("expired")) }
+        } finally { https.close() }
+    }
+
+    @Test fun nothingListeningIsExplained() {
+        val free = java.net.ServerSocket(0).use { it.localPort }
+        try { TakSetup.serverCertificate("127.0.0.1", free); fail() } catch (e: TakSetupException) { assertTrue(e.message!!.contains("Could not reach")) }
+    }
+
+    @Test fun quicPackagesAreExplained() {
+        val dir = tmp.newFolder("tak")
+        try { TakSetup.importPackage(zip("c.pref" to pref("tak.example.org:8090:quic").toByteArray()), dir); fail() }
+        catch (e: TakSetupException) { assertTrue(e.message!!.contains("QUIC")) }
+    }
+
     /** Just enough HTTPS server for the enrollment calls: one request per connection. */
     private class MiniHttps(certs: TakTestCerts, handle: (String, String?, Map<String, String>, ByteArray) -> Pair<Int, ByteArray>) : AutoCloseable {
         private val socket = certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket

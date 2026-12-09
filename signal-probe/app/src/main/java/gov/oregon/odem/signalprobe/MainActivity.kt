@@ -547,7 +547,7 @@ class MainActivity : Activity() {
         val info = TextView(this).apply {
             textSize = 15f; setLineSpacing(0f, 1.15f)
             text = when {
-                c == null -> "Not set up.\n\nImport the TAK connection package your TAK admin sent for this phone (a .zip). Drivers don't need ATAK."
+                c == null -> "Not set up.\n\nScan the TAK QR code your TAK admin gave you, or import the connection package they sent (a .zip). Drivers don't need ATAK."
                 !c.ready -> "Server: ${c.description} (${c.host})\n\nThis package needs the phone's TAK username and password once, to get its certificate."
                 else -> "Server: ${c.description} (${c.host}:${c.port})\n" +
                     "Account: ${c.account ?: "from the package"}\nMission: ${c.mission}\n\n" +
@@ -558,12 +558,18 @@ class MainActivity : Activity() {
             setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
             isEnabled = c != null
         }
+        lateinit var d: AlertDialog
+        val scan = Button(this).apply {
+            text = if (c == null) "Scan QR code" else "Scan a new QR code"
+            setOnClickListener { d.dismiss(); scanTakCode() }
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(info)
+            addView(scan)
+            addView(info, spaced(12))
             if (c != null) { addView(sectionLabel("MISSION NAME"), spaced(16)); addView(mission, spaced(4)) }
         }
-        val d = AlertDialog.Builder(this)
+        d = AlertDialog.Builder(this)
             .setTitle("Connect to TAK")
             .setView(padded(body))
             .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Send test point", null)
@@ -618,8 +624,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun askEnrollment(c: TakConfig) {
-        val user = EditText(this).apply { setSingleLine(); hint = "TAK username" }
+    /** Asks for the TAK username and password once; [dir] is where the setup is being made. */
+    private fun askEnrollment(c: TakConfig, dir: File = takDir) {
+        val user = EditText(this).apply { setSingleLine(); hint = "TAK username"; c.account?.let { setText(it) } }
         val pass = EditText(this).apply {
             setSingleLine(); hint = "Password"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -631,10 +638,113 @@ class MainActivity : Activity() {
             .setView(padded(body))
             .setPositiveButton("Sign in") { _, _ ->
                 val u = user.text.toString().trim(); val p = pass.text.toString()
-                background("Signing in…", { TakSetup.enroll(takDir, c, u, p) }) { toast("Signed in. This phone is set up for TAK."); showTak() }
+                signIn(c, dir, u, p)
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun signIn(c: TakConfig, dir: File, user: String, password: String) {
+        background("Signing in…", { TakSetup.enroll(dir, c, user, password) }) {
+            if (dir != takDir) TakSetup.replace(dir, takDir)
+            toast("Signed in. This phone is set up for TAK."); showTak()
+        }
+    }
+
+    // ---------- TAK setup from a QR code ----------
+
+    /** A new setup is made here and moved into place only when it works, so a cancelled scan keeps the old one. */
+    private val takNewDir get() = File(filesDir, "tak-new")
+
+    private fun scanTakCode() {
+        if (ProbeState.running) { toast("Stop recording before changing the TAK setup."); return }
+        val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE).build()
+        com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { handleTakCode(TakQr.parse(it.rawValue)) }
+            .addOnFailureListener { e ->
+                AlertDialog.Builder(this).setTitle("Couldn't start the QR scanner")
+                    .setMessage("The scanner is part of Google Play services and downloads once, the first time. Check the phone's connection and try again, or import the connection package instead.\n\n(${e.message ?: e.javaClass.simpleName})")
+                    .setPositiveButton("OK", null).show()
+            }
+    }
+
+    private fun handleTakCode(code: TakCode) {
+        val replaces = if (TakSetup.load(takDir) != null) "\n\nThis replaces the current TAK setup." else ""
+        fun ask(title: String, message: String, yes: String, go: () -> Unit) = AlertDialog.Builder(this).setTitle(title)
+            .setMessage(message + replaces).setPositiveButton(yes) { _, _ -> go() }.setNegativeButton("Cancel", null).show()
+        when (code) {
+            is TakCode.Unusable -> AlertDialog.Builder(this).setTitle("Can't use this code").setMessage(code.reason).setPositiveButton("OK", null).show()
+            is TakCode.AtakSettings -> AlertDialog.Builder(this).setTitle("ATAK settings code")
+                .setMessage("This code only changes ATAK's own settings (such as team color). Signal Probe doesn't need it. Ask your TAK admin for the server setup code.")
+                .setPositiveButton("OK", null).show()
+            is TakCode.SignIn -> ask("Connect to ${code.host}?",
+                "Server: ${code.host} (port ${code.port})" + (code.username?.let { "\nAccount: $it" } ?: ""), "Connect") {
+                setUpServer(code.host, code.port, code.protocol, code.host, code.username) { cfg, dir ->
+                    if (code.username != null && code.token != null) signIn(cfg, dir, code.username, code.token)
+                    else askEnrollment(cfg, dir)
+                }
+            }
+            is TakCode.Server -> ask("Connect to ${code.description}?", "Server: ${code.host} (port ${code.port})", "Connect") {
+                setUpServer(code.host, code.port, code.protocol, code.description, null) { cfg, dir -> askEnrollment(cfg, dir) }
+            }
+            is TakCode.Package -> {
+                val u = java.net.URI(code.url)
+                ask("Download the TAK setup?", "Download the connection package from ${u.host}?", "Download") {
+                    val port = if (u.port > 0) u.port else 443
+                    background("Checking the server…", { TakSetup.serverCertificate(u.host, port) }) { cert ->
+                        confirmServer(cert, u.host) {
+                            background("Downloading the package…", { TakSetup.importPackage(TakSetup.download(code.url, cert), takNewDir) }) { cfg ->
+                                if (cfg.ready) { TakSetup.replace(takNewDir, takDir); toast("TAK setup imported."); showTak() }
+                                else askEnrollment(cfg, takNewDir)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Makes a setup for a server named by a QR code. An encrypted server's certificate is checked first
+     * (on its sign-in port): a server the phone doesn't trust on its own needs the person to confirm it.
+     */
+    private fun setUpServer(host: String, port: Int, protocol: String, description: String, user: String?, then: (TakConfig, File) -> Unit) {
+        val cfg = TakSetup.fromCode(takNewDir, host, port, protocol, description, user)
+        if (protocol == "tcp") {
+            TakSetup.replace(takNewDir, takDir)
+            toast("TAK setup saved. This server is unencrypted (TCP), for lab servers only."); showTak(); return
+        }
+        background("Checking the server…", { TakSetup.serverCertificate(host, cfg.enrollPort) }) { cert ->
+            confirmServer(cert, host) {
+                then(if (cert.trusted) cfg else TakSetup.trustServer(takNewDir, cfg, cert), takNewDir)
+            }
+        }
+    }
+
+    /** Asks the person to confirm a certificate the phone doesn't trust on its own; runs [go] when trusted. */
+    private fun confirmServer(cert: TakSetup.ServerCert, host: String, go: () -> Unit) {
+        if (cert.trusted) { go(); return }
+        val fp = TextView(this).apply {
+            text = cert.fingerprint; typeface = Typeface.MONOSPACE; textSize = 13f; setTextIsSelectable(true)
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                textSize = 15f; setLineSpacing(0f, 1.15f)
+                text = "This phone doesn't recognize the server's certificate. That's normal for a TAK server that makes its own.\n\n" +
+                    "Server: $host\nCertificate: ${cert.name}\n\nFingerprint (SHA-256):"
+            })
+            addView(fp, spaced(6))
+            addView(TextView(this@MainActivity).apply {
+                textSize = 15f; setLineSpacing(0f, 1.15f)
+                text = "Only tap Trust if your TAK admin confirms this fingerprint. Nothing has been sent to the server yet."
+            }, spaced(12))
+        }
+        AlertDialog.Builder(this).setTitle("Trust this TAK server?")
+            .setView(padded(ScrollView(this).apply { addView(body) }))
+            .setPositiveButton("Trust") { _, _ -> go() }
+            .setNegativeButton("Cancel", null).show()
     }
 
     @android.annotation.SuppressLint("MissingPermission")

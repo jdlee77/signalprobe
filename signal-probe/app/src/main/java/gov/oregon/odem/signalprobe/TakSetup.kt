@@ -105,6 +105,7 @@ object TakSetup {
         val parts = connect.split(':')
         if (parts.size != 3) throw TakSetupException("Unexpected server address \"$connect\".")
         val protocol = parts[2].lowercase()
+        if (protocol == "quic") throw TakSetupException("This package uses QUIC, which Signal Probe doesn't support. Ask your TAK admin for an SSL (port 8089) connection.")
         if (protocol != "ssl" && protocol != "tcp") throw TakSetupException("Unsupported connection type \"${parts[2]}\".")
 
         fun fileFor(key: String): Pair<String, ByteArray>? = entries[key]?.substringAfterLast('/')?.let { n ->
@@ -126,6 +127,8 @@ object TakSetup {
             clientFile = client?.let { "client.p12" },
             clientPassword = entries["clientPassword0"] ?: entries["clientPassword"],
             enroll = enroll,
+            // Some packages (e.g. qrtak's) name the account; it fills in the sign-in box.
+            account = entries["username0"]?.takeIf { it.isNotBlank() },
         )
         // Fail now, not on the road, if a password is wrong or a file is damaged.
         config.trustFile?.let { keyStore(File(dir, it), config.trustPassword, "server certificate") }
@@ -207,6 +210,137 @@ object TakSetup {
             @Suppress("UNCHECKED_CAST")
             pinned.checkServerTrusted(session.peerCertificates.map { it as X509Certificate }.toTypedArray(), "RSA"); true
         } catch (_: Exception) { false }
+    }
+
+    // ---------- Setting up from a QR code ----------
+
+    /** The certificate a server presented, and whether the phone's built-in list already trusts it. */
+    class ServerCert(val chain: List<X509Certificate>, val trusted: Boolean) {
+        /** SHA-256 of the server's own certificate, as "AB:CD:…", for the TAK admin to confirm. */
+        val fingerprint: String get() = fingerprint(chain.first())
+        /** The name the certificate was issued to. */
+        val name: String get() = chain.first().subjectX500Principal.name
+            .split(',').map { it.trim() }.firstOrNull { it.startsWith("CN=") }?.removePrefix("CN=") ?: chain.first().subjectX500Principal.name
+    }
+
+    fun fingerprint(cert: X509Certificate): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString(":") { "%02X".format(it) }
+
+    /**
+     * Connects to [host]:[port] and reads its certificate. A server the phone already trusts (a public
+     * certificate that names this server) needs no question. Otherwise the chain is returned so the
+     * person can compare its fingerprint with what the TAK admin gives them, before anything is sent.
+     */
+    fun serverCertificate(host: String, port: Int): ServerCert {
+        fun socket(ctx: SSLContext): javax.net.ssl.SSLSocket {
+            val raw = java.net.Socket()
+            try { raw.connect(java.net.InetSocketAddress(host, port), 10_000) } catch (e: Exception) {
+                raw.close(); throw TakSetupException("Could not reach $host on port $port. Check the phone's data connection, or ask your TAK admin whether that port is open.")
+            }
+            raw.soTimeout = 10_000
+            return (ctx.socketFactory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket)
+        }
+        // 1. The phone's own list, with the name checked as a browser would.
+        try {
+            socket(SSLContext.getInstance("TLS").apply { init(null, arrayOf(systemTrust()), SecureRandom()) }).use { s ->
+                s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                s.startHandshake()
+                return ServerCert(s.session.peerCertificates.map { it as X509Certificate }, trusted = true)
+            }
+        } catch (e: TakSetupException) { throw e } catch (_: Exception) { }
+        // 2. Not trusted: record what it presents, and refuse the connection.
+        val seen = RecordingTrust()
+        try {
+            socket(SSLContext.getInstance("TLS").apply { init(null, arrayOf(seen), SecureRandom()) }).use { it.startHandshake() }
+        } catch (e: TakSetupException) { throw e } catch (_: Exception) { }
+        val chain = seen.chain ?: throw TakSetupException("$host on port $port didn't answer as a secure TAK server.")
+        return ServerCert(chain, trusted = false)
+    }
+
+    /** Records the server's certificates and always refuses them: it only looks. */
+    @android.annotation.SuppressLint("CustomX509TrustManager")
+    private class RecordingTrust : X509TrustManager {
+        @Volatile var chain: List<X509Certificate>? = null
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw java.security.cert.CertificateException("not used")
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+            this.chain = chain.toList()
+            throw java.security.cert.CertificateException("recorded, not trusted")
+        }
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    }
+
+    /** A new, not yet signed-in setup for a server named by a QR code, in [dir] (emptied first). */
+    fun fromCode(dir: File, host: String, port: Int, protocol: String, description: String, username: String?): TakConfig {
+        remove(dir); dir.mkdirs()
+        val c = TakConfig(host, port, protocol, description, null, null, null, null, enroll = protocol == "ssl", account = username)
+        save(dir, c)
+        return c
+    }
+
+    /** Trusts [cert]'s chain for this setup from now on (after the person confirmed its fingerprint). */
+    fun trustServer(dir: File, c: TakConfig, cert: ServerCert): TakConfig {
+        var trustFile = c.trustFile; var trustPw = c.trustPassword
+        val ts = KeyStore.getInstance("PKCS12").apply {
+            if (trustFile != null) File(dir, trustFile).inputStream().use { load(it, trustPw?.toCharArray()) } else load(null, null)
+            cert.chain.forEachIndexed { i, x -> setCertificateEntry("confirmed-$i", x) }
+        }
+        trustPw = trustPw ?: UUID.randomUUID().toString()
+        trustFile = trustFile ?: "trust.p12"
+        File(dir, trustFile).outputStream().use { ts.store(it, trustPw.toCharArray()) }
+        return c.copy(trustFile = trustFile, trustPassword = trustPw).also { save(dir, it) }
+    }
+
+    /** Most a connection package may be; real ones are a few KB. */
+    const val MAX_PACKAGE_BYTES = 20 * 1024 * 1024
+
+    /**
+     * Downloads a connection package over https. [confirmed] is the server's certificate when the person
+     * confirmed its fingerprint because the phone doesn't trust it on its own.
+     */
+    fun download(url: String, confirmed: ServerCert?): ByteArray {
+        val conn = URL(url).openConnection() as? HttpsURLConnection ?: throw TakSetupException("The package link must start with https://.")
+        if (confirmed != null && !confirmed.trusted) {
+            val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null); confirmed.chain.forEachIndexed { i, x -> setCertificateEntry("confirmed-$i", x) }
+            }
+            val tm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(ks) }
+                .trustManagers.filterIsInstance<X509TrustManager>().first()
+            conn.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), SecureRandom()) }.socketFactory
+            // The person confirmed this exact certificate, so its name doesn't also have to match.
+            conn.setHostnameVerifier { _, s -> s.peerCertificates.firstOrNull() == confirmed.chain.first() }
+        }
+        conn.connectTimeout = 10_000; conn.readTimeout = 30_000
+        conn.instanceFollowRedirects = false
+        try {
+            when (val code = conn.responseCode) {
+                200 -> {}
+                401, 403 -> throw TakSetupException("That link needs a sign-in. Ask your TAK admin for a package link that opens without one.")
+                404 -> throw TakSetupException("No package at that link (it may have expired). Ask your TAK admin for a new code.")
+                in 300..399 -> throw TakSetupException("That link points somewhere else. Ask your TAK admin for the package's direct link.")
+                else -> throw TakSetupException("The package server answered $code.")
+            }
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > MAX_PACKAGE_BYTES) throw TakSetupException("That file is too big to be a TAK connection package.")
+                }
+            }
+            return out.toByteArray()
+        } catch (e: TakSetupException) { throw e } catch (e: javax.net.ssl.SSLException) {
+            throw TakSetupException("Couldn't open a secure connection to the package server.")
+        } catch (e: java.io.IOException) {
+            throw TakSetupException("Couldn't download the package: ${e.javaClass.simpleName}.")
+        } finally { conn.disconnect() }
+    }
+
+    /** Moves a finished setup from [from] into [to], replacing what was there. */
+    fun replace(from: File, to: File) {
+        remove(to); to.mkdirs()
+        from.listFiles()?.forEach { f -> f.copyTo(File(to, f.name), overwrite = true) }
+        remove(from); from.delete()
     }
 
     // ---------- Enrollment ----------
