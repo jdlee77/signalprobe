@@ -3,6 +3,7 @@
 package gov.oregon.odem.signalprobe
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,6 +33,16 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     private val ticks: List<JsonObject> = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()
     private val collected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn) }
 
+    private var speed = SpeedPoints.Collected(emptyList(), 0, 0)
+
+    /** Adds the Drive's Speed Tests (speedtests.jsonl, app 0.12 and later); without it the Drive has none. */
+    fun addSpeedTests(speedJsonl: String?) {
+        speed = SpeedPoints.collect(speedJsonl.orEmpty().lineSequence(), name, homePlmn)
+    }
+
+    /** Signal layers, then Speed Test Layers. */
+    private val allLayers get() = collected.layers + speed.layers
+
     /** Number of recorded seconds (lines that could be read). */
     val seconds: Int get() = ticks.size
 
@@ -39,18 +50,23 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
      * The Map Layers as drawn on the map, thinned like the exports:
      * {"skippedNoGps": n, "layers": [{"title", "slot", "link", "features": [GeoJSON Feature…]}]}.
      * Each feature also carries "icon" (the symbol's file name in [iconsJson]) and "scale".
+     * Speed Test Layers come last, with "link": "Speed" and "profile"; their features carry
+     * "speedTest", the test's index in [speedJson].
      */
     fun layersJson(): String = JsonObject(mapOf(
         "skippedNoGps" to JsonPrimitive(collected.skippedNoGps),
-        "layers" to JsonArray(collected.layers.map { l ->
+        "layers" to JsonArray(allLayers.map { l ->
+            val isSpeed = l.name != null
             JsonObject(mapOf(
                 "title" to JsonPrimitive(l.title),
                 "slot" to JsonPrimitive(l.slot),
-                "link" to JsonPrimitive(l.link.label),
+                "link" to JsonPrimitive(if (isSpeed) "Speed" else l.link.label),
+                "profile" to js(l.name?.removePrefix("Speed: ")),
                 "features" to JsonArray(l.points.map { p ->
-                    JsonObject(p.feature + mapOf(
+                    JsonObject(p.feature + listOfNotNull(
                         "icon" to JsonPrimitive(p.symbol.icon.fileName),
                         "scale" to JsonPrimitive(p.symbol.scale),
+                        speed.testOf[p]?.let { "speedTest" to JsonPrimitive(it) },
                     ))
                 }),
             ))
@@ -59,7 +75,7 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
 
     /** Every symbol the map uses, as {"<file name>": "<base64 PNG>"}: the same images as the KMZ. */
     fun iconsJson(): String = JsonObject(
-        collected.layers.flatMap { l -> l.points.map { it.symbol.icon } }.distinct()
+        allLayers.flatMap { l -> l.points.map { it.symbol.icon } }.distinct()
             .associate { it.fileName to JsonPrimitive(Base64.encode(IconArt.png(it))) }
     ).toString()
 
@@ -108,6 +124,51 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
         return JsonObject(mapOf("bands" to bands, "seconds" to JsonArray(secs))).toString()
     }
 
+    /**
+     * Every Speed Test, in order: [{"time", "lat", "lon" (null without GPS), "kind" ("automatic"/"spot"),
+     * "profile" (a Spot Test's), "sim", "carrier", "network", "method", "connected", "failure",
+     * "cutOff", "cancelled", "inFccHours", "down", "up", "held", "latencyIdle", "latencyLoaded",
+     * "jitter", "videoLatency", "durationS", "standard"/"video": {"verdict", "color", "title"} or null
+     * when the test isn't judged for that profile (or was cancelled)}].
+     */
+    fun speedJson(): String = JsonArray(speed.tests.map { t ->
+        val at = SpeedPoints.position(t)
+        val cancelled = t.bool("cancelled") == true
+        fun judged(profile: String): JsonElement {
+            if (cancelled || !SpeedPoints.judgedFor(t, profile)) return JsonNull
+            val v = SpeedPoints.verdict(t, profile)
+            val sym = SpeedPoints.symbol(v, t.str("kind") == "spot")
+            return JsonObject(mapOf(
+                "verdict" to JsonPrimitive(sym.group),
+                "color" to JsonPrimitive(sym.icon.hex),
+                "title" to JsonPrimitive(SpeedPoints.title(t, v, profile)),
+            ))
+        }
+        fun d(k: String) = t.double(k)?.let { num(it) } ?: JsonNull
+        JsonObject(linkedMapOf(
+            "time" to js(t.str("time")),
+            "lat" to (at?.let { num(it.first) } ?: JsonNull),
+            "lon" to (at?.let { num(it.second) } ?: JsonNull),
+            "kind" to js(t.str("kind")),
+            "profile" to js(if (t.str("kind") == "spot") t.str("profile") ?: SpeedProfiles.STANDARD else null),
+            "sim" to JsonPrimitive((t.obj("dataSim").int("slot") ?: 0) + 1),
+            "carrier" to JsonPrimitive(SpeedPoints.carrierOf(t, homePlmn)),
+            "network" to js(t.str("network")),
+            "method" to js(t.str("method")),
+            "connected" to JsonPrimitive(t.bool("connected") == true),
+            "failure" to js(t.str("failure")),
+            "cutOff" to JsonPrimitive(t.bool("cutOff") == true),
+            "cancelled" to JsonPrimitive(cancelled),
+            "inFccHours" to (t.bool("inFccHours")?.let { JsonPrimitive(it) } ?: JsonNull),
+            "down" to d("downMbps"), "up" to d("upMbps"), "held" to d("heldUpMbps"),
+            "latencyIdle" to d("latencyIdleMs"), "latencyLoaded" to d("latencyLoadedMs"),
+            "jitter" to d("jitterLoadedMs"), "videoLatency" to d("videoLatencyMs"),
+            "durationS" to js(t.long("durationMs")?.let { (it + 500) / 1000 }),
+            "standard" to judged(SpeedProfiles.STANDARD),
+            "video" to judged(SpeedProfiles.VIDEO_UPLINK),
+        ))
+    }).toString()
+
     /** Everything known about one second: {"tick": <the raw recorded line>, "points": [<every property>…]}. */
     fun secondJson(index: Int): String {
         val tick = ticks.getOrNull(index) ?: return "null"
@@ -119,13 +180,13 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     fun qualityJson(): String = qualityText(QualityCheck.check(ticks, meta, homePlmn))
 
     /** A zip of the GeoJSON files the app would export. */
-    fun geoJsonZip(): ByteArray = zipOf(DriveExports.geoJson(collected, label, runName))
+    fun geoJsonZip(): ByteArray = zipOf(DriveExports.geoJson(collected, label, runName, speed.layers))
 
     /** A zip of the KMZ files the app would export. */
-    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(collected, label, runName))
+    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(collected, label, runName, speed.layers))
 
     /** The TAK data package the app would export (same package id), or null with no map points. */
-    fun takPackage(): ByteArray? = DriveExports.takPackage(collected, label, runName)?.bytes
+    fun takPackage(): ByteArray? = DriveExports.takPackage(collected, label, runName, speed.layers)?.bytes
 
     private fun zipOf(files: List<DriveExports.ExportFile>): ByteArray =
         ZipWriter().apply { files.forEach { add(it.name, it.bytes) } }.finish()

@@ -117,7 +117,9 @@ body.resizing, body.resizing * { cursor: ns-resize !important; user-select: none
 .second-time { font-size: 20px; font-weight: 650; }
 .raw { font: 11px ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 360px; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; }
 .problems { display: flex; flex-direction: column; gap: 4px; }
-.problem { text-align: left; padding: 7px 10px; }
+.problem, .speed-test { text-align: left; padding: 7px 10px; }
+.speed-test .problem-when { display: flex; align-items: center; gap: 6px; }
+.speed-test .swatch { width: 12px; height: 12px; border-radius: 2px; }
 .problem-when { display: block; font-weight: 600; }
 .problem-what { display: block; color: var(--muted); font-size: 12px; }
 .exports { display: flex; flex-direction: column; gap: 6px; }
