@@ -1,0 +1,9 @@
+# For deploying with Cloudflare's command-line tool (optional; the dashboard works too):
+#   npx wrangler deploy
+name = "signal-probe-test-server"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Leave usage logs off: the server keeps nothing.
+[observability]
+enabled = false
