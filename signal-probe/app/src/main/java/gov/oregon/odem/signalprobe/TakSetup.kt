@@ -1,7 +1,6 @@
 package gov.oregon.odem.signalprobe
 
 import org.json.JSONObject
-import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -23,7 +22,6 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSession
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
-import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * How this phone reaches the TAK server (CONTEXT.md: Live Feed). Set up once by importing the
@@ -138,19 +136,9 @@ object TakSetup {
     }
 
     /** Every <entry key="...">value</entry> in an ATAK .pref file, from all its preference sections. */
-    internal fun prefEntries(xml: ByteArray): Map<String, String> {
-        val doc = secureXml().parse(ByteArrayInputStream(xml))
-        val nodes = doc.getElementsByTagName("entry")
-        return (0 until nodes.length).associate { i ->
-            val e = nodes.item(i) as Element
-            e.getAttribute("key") to e.textContent.trim()
-        }
+    internal fun prefEntries(xml: ByteArray): Map<String, String> = try { TakXml.prefEntries(xml) } catch (_: TakXml.BadXml) {
+        throw TakSetupException("The package's .pref file isn't a normal ATAK settings file. Ask your TAK admin for a new package.")
     }
-
-    private fun secureXml() = DocumentBuilderFactory.newInstance().apply {
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        isExpandEntityReferences = false
-    }.newDocumentBuilder()
 
     private fun keyStore(f: File, password: String?, what: String): KeyStore = try {
         KeyStore.getInstance("PKCS12").apply { f.inputStream().use { load(it, password?.toCharArray()) } }
@@ -409,11 +397,10 @@ object TakSetup {
 
     /** The certificate name fields the server requires, e.g. O and OU, in the order it gives them. */
     internal fun nameEntries(xml: ByteArray): List<Pair<String, String>> {
-        val nodes = secureXml().parse(ByteArrayInputStream(xml)).getElementsByTagNameNS("*", "nameEntry").let { ns ->
-            if (ns.length > 0) ns else secureXml().parse(ByteArrayInputStream(xml)).getElementsByTagName("nameEntry")
+        val entries = try { TakXml.nameEntries(xml) } catch (_: TakXml.BadXml) {
+            throw TakSetupException("The TAK server's sign-in service sent settings this app can't read.")
         }
-        return (0 until nodes.length).map { i -> (nodes.item(i) as Element).let { it.getAttribute("name") to it.getAttribute("value") } }
-            .filter { it.first.isNotEmpty() && it.first.uppercase() != "CN" }
+        return entries.filter { it.first.isNotEmpty() && it.first.uppercase() != "CN" }
     }
 }
 
