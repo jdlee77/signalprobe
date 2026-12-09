@@ -193,8 +193,8 @@ class SpeedTester(
         fun judge(r: JSONObject, network: String): JSONObject {
             fun d(k: String) = r.optDouble(k).takeIf { !it.isNaN() }
             val connected = r.optBoolean("connected", false)
-            val std = if (connected) SpeedRules.standard(d("downMbps"), d("upMbps"), network) else SpeedRules.Verdict.FAIL
-            val vid = if (connected) SpeedRules.videoUplink(d("heldUpMbps"), d("videoLatencyMs")) else SpeedRules.Verdict.FAIL
+            val std = if (connected) SpeedProfiles.standard(d("downMbps"), d("upMbps"), network) else SpeedProfiles.Verdict.FAIL
+            val vid = if (connected) SpeedProfiles.videoUplink(d("heldUpMbps"), d("videoLatencyMs")) else SpeedProfiles.Verdict.FAIL
             return r.put("verdicts", JSONObject().put("standard", std.label).put("videoUplink", vid.label))
         }
     }

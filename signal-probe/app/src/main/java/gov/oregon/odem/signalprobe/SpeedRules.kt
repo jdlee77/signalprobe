@@ -31,36 +31,8 @@ object SpeedRules {
 
     fun budgetLabel(mb: Int) = if (mb >= 1000) "${mb / 1000} GB" else "$mb MB"
 
-    // ---------- Speed Profiles ----------
-
-    enum class Verdict(val label: String) { PASS("Pass"), MARGINAL("Marginal"), FAIL("Fail") }
-
-    /**
-     * Standard: the FCC Broadband Data Collection minimums for the network type
-     * (47 CFR 1.7004(c)(3)): 5G-NR 7/1 Mbps, otherwise 4G LTE's 5/1 Mbps.
-     */
-    fun standard(downMbps: Double?, upMbps: Double?, network: String): Verdict {
-        if (downMbps == null || upMbps == null) return Verdict.FAIL
-        val (down, up) = if (network.startsWith("5G")) 7.0 to 1.0 else 5.0 to 1.0
-        return if (downMbps >= down && upMbps >= up) Verdict.PASS else Verdict.FAIL
-    }
-
-    /** Video Uplink thresholds, from 3GPP TS 22.125 table 7.1-1: 1080p needs 9 Mbps, 720p 4 Mbps, 100 ms. */
-    const val VIDEO_PASS_MBPS = 9.0
-    const val VIDEO_MARGINAL_MBPS = 4.0
-    const val VIDEO_LATENCY_MS = 100.0
-
-    /**
-     * Video Uplink: Pass when the upload holds 9 Mbps (1080p) with latency under load of 100 ms or less;
-     * Marginal when it holds 4 Mbps (720p); Fail below. "Holds" means the upload speed that 90% of the
-     * test's seconds reached (the 10th percentile), so one good burst doesn't count as a steady feed.
-     */
-    fun videoUplink(heldUpMbps: Double?, loadedLatencyMs: Double?): Verdict = when {
-        heldUpMbps == null -> Verdict.FAIL
-        heldUpMbps >= VIDEO_PASS_MBPS && loadedLatencyMs != null && loadedLatencyMs <= VIDEO_LATENCY_MS -> Verdict.PASS
-        heldUpMbps >= VIDEO_MARGINAL_MBPS -> Verdict.MARGINAL
-        else -> Verdict.FAIL
-    }
+    // The Speed Profiles and their verdicts are in the shared rules module (SpeedProfiles), so the
+    // exports and the Drive Test Viewer judge a test the same way as the app.
 
     // ---------- When automatic tests run ----------
 

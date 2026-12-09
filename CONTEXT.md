@@ -83,6 +83,9 @@ _Not:_ a budget per mission or per day.
 The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
 _Not:_ "overlay" (that is what a map app calls an imported file).
 
+**Speed Test Layer**
+A Drive's Speed Tests judged against one Speed Profile, shown and switched on/off as a unit beside the Map Layers: "SIM 1 T-Mobile · Speed: Standard" and "… · Speed: Video Uplink". Automatic Speed Tests are in every Speed Test Layer; a Spot Test only in the one for the Speed Profile it was run for. Exports carry every Speed Test Layer of a Drive.
+
 **Drive Library**
 An organization's shared folder holding every Drive's raw data file, one per Drive, kept where its staff can reach it. The Drive Test Viewer reads it each time it opens and stores nothing of its own; the files are the record.
 A Drive always stays on the phone that made it; when the Collection Profile names a Drive Intake, it is also sent there, and the organization copies it into its Drive Library. A Drive's raw file is never posted to the Drive Test channel, because it names who drove.

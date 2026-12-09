@@ -38,9 +38,20 @@ object GeoJsonExport {
 
     fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
         val c = collect(runDir, minSpacingM)
-        val files = write(outDir, DriveExports.geoJson(c.shared, RunMeta.load(runDir).name, runDir.name))
-        return Result(files, c.layers.map { it.points.size }, c.skippedNoGps)
+        val speed = speedLayers(runDir)
+        val files = write(outDir, DriveExports.geoJson(c.shared, RunMeta.load(runDir).name, runDir.name, speed))
+        return Result(files, pointCounts(c, speed), c.skippedNoGps)
     }
+
+    /** The Drive's Speed Test layers (one per Speed Profile) from speedtests.jsonl; none without Speed Tests. */
+    fun speedLayers(runDir: File): List<MapPoints.Layer> {
+        val f = File(runDir, "speedtests.jsonl")
+        if (!f.exists()) return emptyList()
+        return f.useLines { SpeedPoints.collect(it, RunMeta.displayName(runDir), homePlmns(runDir)).layers }
+    }
+
+    /** Points in each exported file: the signal layers, then the Speed Test layers. */
+    internal fun pointCounts(c: Collected, speed: List<MapPoints.Layer>) = c.layers.map { it.points.size } + speed.map { it.points.size }
 
     /** File name shared by every export format, without extension. */
     fun baseName(runDir: File, layer: Layer) = DriveNames.layerBaseName(RunMeta.load(runDir).name, runDir.name, layer.shared)
