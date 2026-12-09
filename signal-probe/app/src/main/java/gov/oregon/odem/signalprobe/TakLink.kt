@@ -56,6 +56,21 @@ data class CotPoint(
     }
 
     companion object {
+        /**
+         * The first message on each connection, as every TAK client sends: it tells the server this
+         * connection's device name ([clientUid]). It is already stale when sent, at 0,0, so no map shows
+         * it, and it names no driver, phone or vehicle.
+         */
+        fun hello(clientUid: String, timeMs: Long = System.currentTimeMillis()): String = buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+            append("<event version=\"2.0\" uid=\"${esc(clientUid)}\" type=\"a-f-G-E-S\" how=\"m-g\"")
+            append(" time=\"${iso(timeMs)}\" start=\"${iso(timeMs)}\" stale=\"${iso(timeMs)}\">")
+            append("<point lat=\"0.0\" lon=\"0.0\" hae=\"9999999.0\" ce=\"9999999.0\" le=\"9999999.0\"/>")
+            append("<detail><contact callsign=\"Signal Probe\" endpoint=\"*:-1:stcp\"/>")
+            append("<takv device=\"Signal Probe\" platform=\"Signal Probe\" os=\"Android\"/>")
+            append("</detail></event>")
+        }
+
         private val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         fun iso(ms: Long): String = synchronized(fmt) { fmt.format(Date(ms)) }
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -74,7 +89,7 @@ fun interface CotSender {
  * lab servers). Connects when first needed and again after any failure. Anything the server sends
  * back is read and ignored, so its messages can't back up the connection.
  */
-class TakLink(private val dir: File, private val config: TakConfig) : CotSender {
+class TakLink(private val dir: File, private val config: TakConfig, private val clientUid: String = TakSetup.clientUid(dir)) : CotSender {
     private var socket: Socket? = null
     private var out: OutputStream? = null
     @Volatile var lastError: String? = null
@@ -140,7 +155,9 @@ class TakLink(private val dir: File, private val config: TakConfig) : CotSender 
             synchronized(this) { if (socket === s) { socket = null; out = null } }
         }, "tak-drain").apply { isDaemon = true }.start()
         socket = s
-        return s.getOutputStream().also { out = it }
+        // Say who this connection is first: the server delivers points addressed to a mission only from
+        // a connection it knows, and checks that device's mission membership.
+        return s.getOutputStream().also { o -> out = o; o.write(CotPoint.hello(clientUid).toByteArray(Charsets.UTF_8)); o.flush() }
     }
 
     @Synchronized

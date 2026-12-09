@@ -347,7 +347,7 @@ object TakSetup {
      * Signs in once with the TAK account's username and password and stores the certificate the
      * server issues. Uses the TAK server's certificate enrollment service (port 8446).
      */
-    fun enroll(dir: File, c: TakConfig, username: String, password: String, clientUid: String = "signalprobe-" + UUID.randomUUID()): TakConfig {
+    fun enroll(dir: File, c: TakConfig, username: String, password: String, clientUid: String = clientUid(dir)): TakConfig {
         val ctx = sslContext(dir, c.copy(clientFile = null))
         val auth = "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
         fun open(path: String): HttpsURLConnection {
