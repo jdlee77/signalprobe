@@ -44,7 +44,7 @@ class TakSetupTest {
     }.toByteArray()
 
     /** A TLS CoT server on this machine; every message it receives lands in [got]. */
-    private class FakeTakServer(certs: TakTestCerts) : AutoCloseable {
+    private class FakeTakServer(certs: TakTestCerts, val greeting: String? = null, val hangUpAfterOne: Boolean = false) : AutoCloseable {
         val got = LinkedBlockingQueue<String>()
         private val socket = (certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { needClientAuth = true }
         val port get() = socket.localPort
@@ -55,8 +55,10 @@ class TakSetupTest {
                         val s = socket.accept()
                         Thread {
                             try {
+                                greeting?.let { s.getOutputStream().apply { write(it.toByteArray()); flush() } }
                                 val text = StringBuilder(); val buf = ByteArray(4096); val inp = s.getInputStream()
                                 while (true) {
+                                    if (hangUpAfterOne && got.isNotEmpty()) { s.close(); break }
                                     val n = inp.read(buf); if (n < 0) break
                                     text.append(String(buf, 0, n))
                                     while (true) {
@@ -97,6 +99,58 @@ class TakSetupTest {
             assertTrue(msg!!.contains("<dest mission=\"Drive Test\"/>"))
             link.close()
         }
+    }
+
+    private fun readyLink(certs: TakTestCerts, port: Int): TakLink {
+        val pkg = zip(
+            "config.pref" to pref("127.0.0.1:$port:ssl", """
+                <entry key="certificateLocation0" class="class java.lang.String">client.p12</entry>
+                <entry key="clientPassword0" class="class java.lang.String">atakatak</entry>""").toByteArray(),
+            "truststore.p12" to certs.trust.readBytes(),
+            "client.p12" to certs.client.readBytes(),
+        )
+        val dir = tmp.newFolder()
+        return TakLink(dir, TakSetup.importPackage(pkg, dir))
+    }
+
+    @Test fun aTestPointToEveryoneSeesTheServerAnswer() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeTakServer(certs, greeting = "<event type=\"t-x-takp-v\"/>").use { server ->
+            val check = readyLink(certs, server.port).check(LiveFeed.testPoint(null, 44.94, -123.03).xml(), 1_500)
+            assertEquals(TakLink.Check(sent = true, stayedOpen = true, answered = true), check)
+            val msg = server.got.poll(10, TimeUnit.SECONDS)!!
+            assertFalse(msg.contains("<marti>"))
+            assertTrue(msg.contains("Signal Probe test point (everyone)"))
+        }
+    }
+
+    @Test fun aServerThatHangsUpAfterTheTestPointIsReported() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeTakServer(certs, hangUpAfterOne = true).use { server ->
+            // The fake server notices the message only on its next read, so send a second, tiny one.
+            val link = readyLink(certs, server.port)
+            val check = link.check(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml() + "<event/>", 5_000)
+            assertTrue(check.sent)
+            assertFalse(check.stayedOpen)
+            assertTrue(TestPointReport.text(check, "Drive Test", 0).contains("closed the connection"))
+        }
+    }
+
+    @Test fun theTestPointReportSaysWhereToLook() {
+        val ok = TakLink.Check(sent = true, stayedOpen = true, answered = false)
+        val mission = TestPointReport.text(ok, "Drive Test", 0)
+        assertTrue(mission.contains("joined the Drive Test mission"))
+        assertTrue(mission.contains("send to everyone"))
+        assertFalse(mission.contains("minutes ago"))
+        val all = TestPointReport.text(ok, null, 12)
+        assertTrue(all.contains("(everyone)"))
+        assertTrue(all.contains("different groups"))
+        assertTrue(all.contains("12 minutes ago"))
+        val added = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = true, error = null))
+        assertTrue(added.contains("had no Drive Test mission, so this phone created it"))
+        assertTrue(added.contains("open Data Sync, join Drive Test"))
+        val refused = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = false, error = "Nope."))
+        assertTrue(refused.contains("was not added to the Drive Test mission: Nope."))
     }
 
     @Test fun aServerThePackageDoesNotVouchForIsRefused() {

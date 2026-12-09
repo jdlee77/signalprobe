@@ -94,6 +94,7 @@ class ProbeService : Service() {
     /** Live Feed to the TAK server, when the driver turned it on at Start. Runs on its own thread. */
     private var live: LiveFeed? = null
     private var liveLink: TakLink? = null
+    private var liveSender: MissionSender? = null
     private var liveExec: java.util.concurrent.ExecutorService? = null
     private var homePlmn: Map<Int, String> = emptyMap()
     private var liveNote: String? = null
@@ -249,7 +250,9 @@ class ProbeService : Service() {
         homePlmn = infos.mapNotNull { i -> i.mccString?.let { mcc -> i.simSlotIndex to mcc + i.mncString } }.toMap()
         val link = TakLink(takDir, config)
         liveLink = link
-        live = LiveFeed(seconds * 1000L, config.mission, link)
+        val sender = MissionSender(link, TakMission(takDir, config, config.mission))
+        liveSender = sender
+        live = LiveFeed(seconds * 1000L, config.mission, sender)
         liveExec = Executors.newSingleThreadExecutor()
         event("liveFeed", JSONObject().put("intervalS", seconds).put("server", config.host).put("mission", config.mission))
         driveLabel = RunMeta.displayName(dir)
@@ -274,7 +277,8 @@ class ProbeService : Service() {
 
     private fun liveLine(): String = live?.let { f ->
         val err = liveLink?.lastError
-        f.status() + (if (err != null && f.status().contains("waiting")) " · $err" else "") + " · ${f.sent} sent"
+        f.status() + (if (err != null && f.status().contains("waiting")) " · $err" else "") + " · ${f.sent} sent" +
+            (liveSender?.missionError?.let { " · not in Data Sync: $it" } ?: "")
     } ?: liveNote ?: "Live: off"
 
     private fun startSpeedTests(dir: File, budgetMb: Int) {

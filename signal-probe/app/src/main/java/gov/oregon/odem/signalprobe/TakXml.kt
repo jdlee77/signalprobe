@@ -38,7 +38,7 @@ internal object TakXml {
     }
 
     private fun checked(xml: ByteArray): String {
-        val text = xml.decodeToString().removePrefix("﻿")
+        val text = xml.decodeToString().removePrefix("\uFEFF")
         if (Regex("<!(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE).containsMatchIn(text)) throw BadXml("DOCTYPE or ENTITY not allowed")
         // Comments can hold anything, including text that looks like an entry.
         return text.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")

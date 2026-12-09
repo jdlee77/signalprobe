@@ -558,6 +558,9 @@ class MainActivity : Activity() {
             setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
             isEnabled = c != null
         }
+        val everyone = android.widget.CheckBox(this).apply {
+            text = "Send the test point to everyone on the server, not only the mission"
+        }
         lateinit var d: AlertDialog
         val scan = Button(this).apply {
             text = if (c == null) "Scan QR code" else "Scan a new QR code"
@@ -568,6 +571,7 @@ class MainActivity : Activity() {
             addView(scan)
             addView(info, spaced(12))
             if (c != null) { addView(sectionLabel("MISSION NAME"), spaced(16)); addView(mission, spaced(4)) }
+            if (c != null && c.ready) addView(everyone, spaced(12))
         }
         d = AlertDialog.Builder(this)
             .setTitle("Connect to TAK")
@@ -587,7 +591,7 @@ class MainActivity : Activity() {
                 when {
                     cfg == null -> pickPackage()
                     !cfg.ready -> askEnrollment(cfg)
-                    else -> sendTestPoint(cfg)
+                    else -> sendTestPoint(cfg, toEveryone = everyone.isChecked)
                 }
             }
             d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
@@ -748,7 +752,7 @@ class MainActivity : Activity() {
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun sendTestPoint(c: TakConfig) {
+    private fun sendTestPoint(c: TakConfig, toEveryone: Boolean) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2); toast("Allow location, then try again."); return
         }
@@ -756,14 +760,22 @@ class MainActivity : Activity() {
         val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
             ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
             ?: run { toast("No location yet. Go outside or start a recording for a minute, then try again."); return }
-        background("Sending a test point…", {
+        val ageMin = ((System.currentTimeMillis() - loc.time) / 60_000).coerceAtLeast(0)
+        val mission = if (toEveryone) null else c.mission
+        background("Sending a test point and watching the connection…", {
             val link = TakLink(takDir, c)
-            val ok = link.send(LiveFeed.testPoint(c.mission, loc.latitude, loc.longitude).xml())
-            link.close()
-            if (!ok) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
-        }) {
-            AlertDialog.Builder(this).setTitle("Test point sent")
-                .setMessage("Check the ${c.mission} mission in ATAK for \"Signal Probe test point\" at this phone's location. It fades after 5 minutes.")
+            val point = LiveFeed.testPoint(mission, loc.latitude, loc.longitude)
+            val check = link.check(point.xml())
+            if (!check.sent) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
+            val joined = if (mission != null && check.stayedOpen) {
+                val m = TakMission(takDir, c, mission)
+                try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null) }
+                catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message) }
+            } else null
+            check to joined
+        }) { (check, joined) ->
+            AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
+                .setMessage(TestPointReport.text(check, mission, ageMin, joined))
                 .setPositiveButton("OK", null).show()
         }
     }
