@@ -43,7 +43,7 @@ object DriveNames {
     /** One Map Layer's export file name, without extension. */
     fun layerBaseName(name: String?, runName: String, layer: MapPoints.Layer): String {
         val carrier = layer.carrier.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').ifEmpty { "SIM" }
-        return "${runBaseName(name, runName)}-SIM${layer.slot + 1}-$carrier-${layer.link.label}"
+        return "${runBaseName(name, runName)}-SIM${layer.slot + 1}-$carrier-${layer.name?.let { safe(it) } ?: layer.link.label}"
     }
 
     /**

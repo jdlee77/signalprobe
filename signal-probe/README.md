@@ -49,6 +49,14 @@ Each drive is split into **map layers**: one per SIM, plus a separate **Satellit
 
 A point is kept every 50 m, plus every time its color or size changes, so dead-zone edges are exact while the map stays light. Each point's pop-up lists the layer, time, network, strength, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
 
+**Speed test layers (0.13).** A drive with speed tests also gets two more layers in every export, one per Speed Profile: "SIM 1 T-Mobile · Speed: Standard" and "SIM 1 T-Mobile · Speed: Video Uplink".
+- Each test is a **square** where it started, colored by its verdict: **green** Pass, **amber** Marginal, **red** Fail, **black** no connection. Spot Tests are drawn larger.
+- Automatic tests are in both layers. A Spot Test is only in the layer of the profile it was run for.
+- Inside each layer, folders list problems first: No connection, Fail, Marginal, Pass.
+- The pop-up shows the verdict and what the profile needs, download, upload, held upload, latency idle and busy, the network, and whether the test was outside the FCC's counted hours. In the Video Uplink layer, an automatic test is judged from its 8-second upload; only a Video Uplink Spot Test checks 30 seconds.
+- Verdicts are judged again from the raw numbers when exporting, with the same rules as the app.
+- Cancelled tests and tests with no GPS position are left out. Only the test server's name is exported, never its full address.
+
 ## View a drive on a map (SARTopo / CalTopo)
 
 Tap **the drive under Recordings → Export: SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per map layer in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
@@ -138,7 +146,9 @@ Measures how fast data moves on the **data SIM** (the one Android uses for mobil
 
 **Data used:** depends on the connection. At 100 Mbps down and 20 up, a Full test moves about 120 MB.
 
-**Not yet:** the M-Lab choice for Spot Tests without a server of your own, speed results in the map exports and the Drive Test Viewer, and sending them over the Live Feed. Those are the next build steps.
+**On the map:** since 0.13, every map export carries the speed tests as their own layers (see "How the map points look").
+
+**Not yet:** the M-Lab choice for Spot Tests without a server of your own, speed results in the Drive Test Viewer (including its re-exports), and sending them over the Live Feed. Those are the next build steps.
 
 ## Satellite (T-Satellite and similar)
 

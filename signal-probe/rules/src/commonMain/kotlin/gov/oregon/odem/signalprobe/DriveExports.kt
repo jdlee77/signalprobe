@@ -26,14 +26,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *    The package uid comes from the run name (DriveNames.packageUid), so exporting the same drive
  *    again replaces the earlier package in TAK.
  *
+ *  - Speed Test layers (SpeedPoints), when the Drive has Speed Tests, are added after the signal
+ *    layers in every format, one per Speed Profile.
+ *
  * @param name the driver's name for the Drive, or null
  * @param runName the recording's folder name, e.g. "20261203-145018"
+ * @param speed the Drive's Speed Test layers (SpeedPoints.collect), or none
  */
 object DriveExports {
 
     class ExportFile(val name: String, val bytes: ByteArray)
 
-    fun geoJson(c: MapPoints.Collected, name: String?, runName: String): List<ExportFile> = c.layers.map { layer ->
+    fun geoJson(c: MapPoints.Collected, name: String?, runName: String,
+                speed: List<MapPoints.Layer> = emptyList()): List<ExportFile> = (c.layers + speed).map { layer ->
         val doc = JsonObject(linkedMapOf(
             "type" to JsonPrimitive("FeatureCollection"),
             "name" to JsonPrimitive(layer.title),
@@ -42,7 +47,8 @@ object DriveExports {
         ExportFile("${DriveNames.layerBaseName(name, runName, layer)}.geojson", doc.toString().encodeToByteArray())
     }
 
-    fun kmz(c: MapPoints.Collected, name: String?, runName: String): List<ExportFile> = c.layers.map { layer ->
+    fun kmz(c: MapPoints.Collected, name: String?, runName: String,
+            speed: List<MapPoints.Layer> = emptyList()): List<ExportFile> = (c.layers + speed).map { layer ->
         val zip = ZipWriter()
         // doc.kml must be the first entry: some viewers only read the first .kml they find.
         zip.add("doc.kml", kml(layer).encodeToByteArray())
@@ -51,15 +57,17 @@ object DriveExports {
     }
 
     /** The whole Drive as one TAK data package, or null when no layer has points. */
-    fun takPackage(c: MapPoints.Collected, name: String?, runName: String): ExportFile? {
-        val kmz = kmz(c, name, runName)
+    fun takPackage(c: MapPoints.Collected, name: String?, runName: String,
+                   speed: List<MapPoints.Layer> = emptyList()): ExportFile? {
+        val kmz = kmz(c, name, runName, speed)
         if (kmz.isEmpty()) return null
+        val layers = c.layers + speed
         val uid = DriveNames.packageUid(runName)
-        val sims = c.layers.map { "SIM ${it.slot + 1} ${it.carrier}" }.distinct().joinToString(", ")
+        val sims = layers.map { "SIM ${it.slot + 1} ${it.carrier}" }.distinct().joinToString(", ")
         val label = name?.takeIf { it.isNotBlank() }
         val title = if (label != null) "$label ($sims)" else "Signal Probe $runName ($sims)"
         val zip = ZipWriter()
-        zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(c.layers).map { (f, layer) -> "$uid/${f.name}" to layer.title }).encodeToByteArray())
+        zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(layers).map { (f, layer) -> "$uid/${f.name}" to layer.title }).encodeToByteArray())
         kmz.forEach { zip.add("$uid/${it.name}", it.bytes) }
         return ExportFile("${DriveNames.runBaseName(name, runName)}-TAK.zip", zip.finish())
     }
@@ -72,7 +80,7 @@ object DriveExports {
     private fun styleId(s: Symbol) = s.icon.fileName.removeSuffix(".png") + "-x" + (s.scale * 100).toInt()
 
     fun kml(layer: MapPoints.Layer): String {
-        val order = if (layer.link == LinkType.SATELLITE) MapStyle.satelliteGroups else MapStyle.cellGroups
+        val order = layer.groups ?: if (layer.link == LinkType.SATELLITE) MapStyle.satelliteGroups else MapStyle.cellGroups
         val byGroup = layer.points.groupBy { it.symbol.group }
 
         val sb = StringBuilder()

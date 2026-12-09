@@ -32,8 +32,12 @@ object IconArt {
 
     /** The color at (x, y) measured from the center, or null where the image is clear. */
     private fun sample(icon: Icon, x: Double, y: Double, fill: Int, edge: Int): Int? = when (icon.shape) {
-        Shape.DOT, Shape.DIAMOND -> {
-            val d = if (icon.shape == Shape.DOT) sqrt(x * x + y * y) else (abs(x) + abs(y)) * 0.92
+        Shape.DOT, Shape.DIAMOND, Shape.SQUARE -> {
+            val d = when (icon.shape) {
+                Shape.DOT -> sqrt(x * x + y * y)
+                Shape.DIAMOND -> (abs(x) + abs(y)) * 0.92
+                else -> maxOf(abs(x), abs(y)) * 1.1   // a square drawn a little smaller than a dot looks the same size
+            }
             val outer = 29.0
             when {
                 d > outer -> null

@@ -38,10 +38,15 @@ object MapPoints {
     /** A point with the SIM it belongs to and that SIM's name for layer titles. */
     class SimPoint(val slot: Int, val carrier: String, val point: Point)
 
-    /** One Map Layer's points, already thinned. */
-    class Layer(val slot: Int, val carrier: String, val link: LinkType, val points: List<Point>) {
+    /**
+     * One Map Layer's points, already thinned.
+     * @param name what follows the SIM in the title, when not the Link Type (e.g. "Speed: Standard")
+     * @param groups the folders inside the layer, in order, when not the Link Type's
+     */
+    class Layer(val slot: Int, val carrier: String, val link: LinkType, val points: List<Point>,
+                val name: String? = null, val groups: List<String>? = null) {
         /** "SIM 1 T-Mobile · Cell" */
-        val title get() = "SIM ${slot + 1} $carrier · ${link.label}"
+        val title get() = "SIM ${slot + 1} $carrier · ${name ?: link.label}"
     }
 
     class Collected(val layers: List<Layer>, val skippedNoGps: Int)

@@ -16,7 +16,8 @@ enum class Network(val label: String, val hex: String, val roamingHex: String) {
 
 enum class LinkType(val label: String) { CELL("Cell"), SATELLITE("Satellite") }
 
-enum class Shape { DOT, DIAMOND, RING }
+/** DOT and DIAMOND: a SIM's cell readings; RING: satellite; SQUARE: a Speed Test. */
+enum class Shape { DOT, DIAMOND, RING, SQUARE }
 
 /** One map symbol image. [ringLevel] (satellite only): satellite signal level 0–4, or null if unknown. */
 data class Icon(val shape: Shape, val hex: String, val outlined: Boolean = false, val ringLevel: Int? = null) {

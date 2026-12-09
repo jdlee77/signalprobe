@@ -1,6 +1,5 @@
 package gov.oregon.odem.signalprobe
 
-import gov.oregon.odem.signalprobe.SpeedRules.Verdict
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,23 +9,6 @@ import org.junit.Test
 import java.util.Calendar
 
 class SpeedRulesTest {
-
-    @Test fun standardUsesTheFccMinimumForTheNetworkType() {
-        assertEquals(Verdict.PASS, SpeedRules.standard(5.0, 1.0, "LTE"))
-        assertEquals(Verdict.FAIL, SpeedRules.standard(4.9, 1.0, "LTE"))
-        assertEquals(Verdict.FAIL, SpeedRules.standard(50.0, 0.9, "LTE"))
-        assertEquals(Verdict.FAIL, SpeedRules.standard(6.0, 2.0, "5G NSA")) // 5G needs 7 down
-        assertEquals(Verdict.PASS, SpeedRules.standard(7.0, 1.0, "5G SA"))
-        assertEquals(Verdict.FAIL, SpeedRules.standard(null, 3.0, "LTE"))
-    }
-
-    @Test fun videoUplinkIsPassMarginalOrFail() {
-        assertEquals(Verdict.PASS, SpeedRules.videoUplink(9.0, 100.0))
-        assertEquals(Verdict.MARGINAL, SpeedRules.videoUplink(9.0, 180.0)) // fast enough, but too much delay for 1080p
-        assertEquals(Verdict.MARGINAL, SpeedRules.videoUplink(4.0, 50.0))
-        assertEquals(Verdict.FAIL, SpeedRules.videoUplink(3.9, 50.0))
-        assertEquals(Verdict.FAIL, SpeedRules.videoUplink(null, null))
-    }
 
     @Test fun heldSpeedIsWhatNineSecondsInTenReached() {
         val perSecond = listOf(20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 2.0)

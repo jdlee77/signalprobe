@@ -14,8 +14,9 @@ object KmzExport {
 
     /** Writes already-collected layers, so callers that also need the layers read the recording once. */
     fun exportCollected(runDir: File, c: GeoJsonExport.Collected, outDir: File): GeoJsonExport.Result {
-        val files = GeoJsonExport.write(outDir, DriveExports.kmz(c.shared, RunMeta.load(runDir).name, runDir.name))
-        return GeoJsonExport.Result(files, c.layers.map { it.points.size }, c.skippedNoGps)
+        val speed = GeoJsonExport.speedLayers(runDir)
+        val files = GeoJsonExport.write(outDir, DriveExports.kmz(c.shared, RunMeta.load(runDir).name, runDir.name, speed))
+        return GeoJsonExport.Result(files, GeoJsonExport.pointCounts(c, speed), c.skippedNoGps)
     }
 
     fun iconPath(icon: Icon) = DriveExports.iconPath(icon)
