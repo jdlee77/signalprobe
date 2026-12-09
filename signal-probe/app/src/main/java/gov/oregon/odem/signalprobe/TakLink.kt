@@ -79,6 +79,27 @@ class TakLink(private val dir: File, private val config: TakConfig) : CotSender 
     private var out: OutputStream? = null
     @Volatile var lastError: String? = null
         private set
+    /** Bytes the server has sent on the current connection. */
+    @Volatile private var heard = 0L
+    /** Opens when the server closes the current connection. */
+    @Volatile private var hungUp = java.util.concurrent.CountDownLatch(1)
+
+    /** What the server did after a test message. */
+    data class Check(val sent: Boolean, val stayedOpen: Boolean, val answered: Boolean)
+
+    /**
+     * Sends [xml], then watches the connection for [watchMs]. The server never confirms a message, but
+     * a server that rejects this phone usually hangs up right away, and a TAK server that accepts it
+     * usually says hello first. Closes the connection afterwards.
+     */
+    fun check(xml: String, watchMs: Long = 3_000): Check {
+        if (!send(xml)) return Check(sent = false, stayedOpen = false, answered = false)
+        val latch = hungUp
+        val closed = latch.await(watchMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val answered = heard > 0
+        close()
+        return Check(sent = true, stayedOpen = !closed, answered = answered)
+    }
 
     @Synchronized
     override fun send(xml: String): Boolean {
@@ -107,8 +128,14 @@ class TakLink(private val dir: File, private val config: TakConfig) : CotSender 
                 s.close(); throw TakSetupException("The server's certificate doesn't match ${config.host}.")
             }
         }
+        heard = 0
+        val latch = java.util.concurrent.CountDownLatch(1).also { hungUp = it }
         Thread({
-            try { val buf = ByteArray(8192); val inp = s.getInputStream(); while (inp.read(buf) >= 0) Unit } catch (_: Exception) {}
+            try {
+                val buf = ByteArray(8192); val inp = s.getInputStream()
+                while (true) { val n = inp.read(buf); if (n < 0) break; heard += n }
+            } catch (_: Exception) {}
+            latch.countDown()
             // The server closed the connection: forget it, so the next message reconnects.
             synchronized(this) { if (socket === s) { socket = null; out = null } }
         }, "tak-drain").apply { isDaemon = true }.start()

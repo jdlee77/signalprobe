@@ -29,11 +29,13 @@ class LiveFeed(
 
         fun intervalLabel(s: Int) = when (s) { 0 -> "Off"; 60 -> "1 min"; 300 -> "5 min"; else -> "$s s" }
 
-        /** A test point to prove the connection; it fades after 5 minutes. */
+        /** A test point to prove the connection; it fades after 5 minutes. With no [mission] it goes to everyone on the server. */
         fun testPoint(mission: String?, lat: Double, lon: Double, timeMs: Long = System.currentTimeMillis()) = CotPoint(
             uid = "signalprobe-test-" + UUID.randomUUID().toString().take(8), lat = lat, lon = lon, accuracyM = null,
-            colorHex = MapStyle.SATELLITE_HEX, label = "Signal Probe test point",
-            remarks = "Connection test from Signal Probe. Fades after 5 minutes.",
+            colorHex = MapStyle.SATELLITE_HEX,
+            label = if (mission == null) "Signal Probe test point (everyone)" else "Signal Probe test point",
+            remarks = if (mission == null) "Connection test from Signal Probe, sent to everyone on the server. Fades after 5 minutes."
+                else "Connection test from Signal Probe for the $mission mission. Fades after 5 minutes.",
             timeMs = timeMs, staleMs = 5 * 60_000L, mission = mission,
         )
 

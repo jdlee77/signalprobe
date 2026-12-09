@@ -11,8 +11,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.14.1"
+        versionCode = 20
+        versionName = "0.14.2"
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.

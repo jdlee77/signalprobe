@@ -125,6 +125,8 @@ Sends coverage to a TAK server while you drive, so people in the **Drive Test** 
 
 Then tap **Send test point** and check that "Signal Probe test point" appears in the mission. It fades after 5 minutes. The mission name can be changed on the same screen (default "Drive Test").
 
+The server only passes mission points to ATAK devices that joined that mission (Data Sync), and drops them if the mission doesn't exist. If the point doesn't show, tick **Send the test point to everyone** and send again: that point goes to every device on the server, so it tells you whether the mission is the problem. After sending, the app watches the connection for a few seconds and says if the server hung up, which usually means it didn't accept the phone's certificate or account.
+
 **On a drive:** choose an interval at Start (Off, 15 s, 30 s, 1 min, 5 min).
 - **Live Updates:** each interval, every map layer (each SIM's Cell layer, plus Satellite while connected) sends one point. A lost connection or emergency-only shows as that; otherwise the point shows the median strength.
 - **Changes:** losing service, regaining it, or switching to satellite sends at once, at most once every 5 s per layer.
