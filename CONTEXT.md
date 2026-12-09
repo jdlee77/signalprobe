@@ -58,6 +58,21 @@ How trustworthy a Reading's location is: reported accuracy and number of positio
 **Data Check**
 A small periodic test (every ~30 s) of whether data actually gets through, recording success and response time. Stored on the Reading taken at that moment.
 
+**Speed Test**
+A timed measurement of how fast data moves over the data SIM's cellular connection at one moment and place: download, upload, and latency while the connection is busy. A test that fails to connect or is cut off is a result, not a missing one; with no service it is recorded as a failure without trying. Only the data SIM is tested; comparing carriers takes one phone per carrier. No Speed Test runs over satellite. During a Drive, Speed Tests run automatically once in each new **Test Area** (an H3 resolution 8 cell, about 1 km across, the size the FCC counts speed tests in), never closer together than a set gap. Tests outside the FCC's counted hours (6 am to 10 pm local) still run and are marked.
+_Not:_ "Data Check" (which only asks whether data gets through), "ping".
+
+**Spot Test**
+A Speed Test started by hand ("Test here") while stopped, for one place such as a launch site. It runs for the Speed Profile picked for it: a Video Uplink Spot Test adds a long steady upload to show whether a video feed would hold.
+
+**Speed Profile**
+What a Speed Test is judged against: the needs of one kind of user. **Standard** (web, email, maps, voice over data) passes at the federal minimum for the network type. **Video Uplink** (sending live video out, such as a drone pilot's feed) is Pass at 1080p video's needs, Marginal at 720p's, and Fail below. Every automatic Speed Test is judged against every Speed Profile; a Spot Test is run for one. The raw numbers are always kept, so a Speed Test can be judged again against a changed or new Speed Profile.
+_Not:_ "Collection Profile" (an organization's settings), "mission".
+
+**Data Budget**
+The most cellular data Speed Tests may use on one Drive, set at Start after a warning that Speed Tests use data. When it is spent, automatic Speed Tests stop for the rest of the Drive, and a Spot Test asks whether to raise it.
+_Not:_ a budget per mission or per day.
+
 **Map Layer**
 The Readings of one Source, one Radio and one Link Type, shown and switched on/off as a unit. A phone with two SIMs and T-Satellite on SIM 1 gives three Map Layers: SIM 1 Cellular, SIM 1 Satellite, SIM 2 Cellular. A Map Layer exists only if it has Readings. Exports always carry every Map Layer of a Drive.
 _Not:_ "overlay" (that is what a map app calls an imported file).
