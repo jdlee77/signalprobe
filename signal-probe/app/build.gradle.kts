@@ -11,8 +11,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.13.0"
+        versionCode = 18
+        versionName = "0.14.0"
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.
@@ -37,6 +37,9 @@ dependencies {
     implementation("com.uber:h3:4.5.1")
     // The coverage rules, shared with the Drive Test Viewer (docs/adr/0005).
     implementation(project(":rules"))
+    // Google's QR code scanner (Google Play services): draws its own camera screen, so the app
+    // needs no camera permission. Used to set up TAK from a QR code.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }
 
 val h3Native: Configuration by configurations.creating { isTransitive = false }
