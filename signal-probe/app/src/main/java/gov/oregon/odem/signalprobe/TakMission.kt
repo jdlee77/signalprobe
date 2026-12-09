@@ -100,14 +100,16 @@ class MissionSender(private val link: CotSender, private val mission: TakMission
     @Volatile var missionError: String? = null
         private set
     private var pausedUntil = 0L
+    private val added = mutableSetOf<String>()
 
     override fun send(xml: String): Boolean {
         if (!link.send(xml)) return false
         val m = mission ?: return true
         val uid = UID.find(xml)?.groupValues?.get(1) ?: return true
-        if (now() < pausedUntil) return true
+        // A Live Marker keeps its uid as it moves: adding it once keeps it in the mission.
+        if (uid in added || now() < pausedUntil) return true
         try {
-            m.add(listOf(uid)); missionError = null
+            m.add(listOf(uid)); missionError = null; added += uid
         } catch (e: Exception) {
             missionError = (e as? TakSetupException)?.message ?: e.javaClass.simpleName
             pausedUntil = now() + RETRY_MS

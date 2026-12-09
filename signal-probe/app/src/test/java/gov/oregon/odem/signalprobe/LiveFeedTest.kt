@@ -40,11 +40,11 @@ class LiveFeedTest {
         seconds(10, cell("In Service", -100))
         val before = sent.size
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(before + 1, sent.size)
-        assertEquals("No Service", attr(sent.last(), "serviceStatus"))
+        assertEquals(before + 2, sent.size)                      // the marker update and a Problem Point
+        assertEquals(listOf("No Service", "No Service"), sent.takeLast(2).map { attr(it, "serviceStatus") })
         // Flickering back and forth within 5 s doesn't flood the server.
         seconds(1, cell("In Service", -100)); seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(before + 1, sent.size)
+        assertEquals(before + 2, sent.size)
     }
 
     @Test fun satelliteGetsItsOwnUpdatesAndALastOneWhenItEnds() {
@@ -75,8 +75,43 @@ class LiveFeedTest {
         assertTrue(feed.status(clock).startsWith("Live: sent"))
     }
 
-    @Test fun pointsFadeAfter24Hours() {
-        seconds(1, cell("In Service", -100))
-        assertEquals(CotPoint.iso(1_000_000L + LiveFeed.POINT_LIFE_MS), attr(sent[0], "stale"))
+    @Test fun eachRadioIsOneMarkerThatMovesAndFades() {
+        seconds(95, cell("In Service", -100))
+        val markers = sent.filter { attr(it, "problem") == null }
+        assertTrue(markers.size >= 3)
+        assertEquals(setOf("signalprobe-d1-sim-1-t-mobile-cell"), markers.map { attr(it, "uid") }.toSet())
+        assertEquals(CotPoint.iso(1_000_000L + LiveFeed.MARKER_LIFE_MS), attr(sent[0], "stale"))
+        assertTrue(sent.none { attr(it, "problem") != null })        // all good: nothing left behind
+    }
+
+    @Test fun problemsLeaveOnePointEachThatStays() {
+        seconds(10, cell("In Service", -100))
+        seconds(70, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))   // several intervals without service
+        val problems = sent.filter { attr(it, "problem") != null }
+        assertEquals(1, problems.size)                                // one point, not one per interval
+        assertEquals("No service", attr(problems[0], "problem"))
+        assertTrue(attr(problems[0], "callsign")!!.startsWith("SIM 1 T-Mobile · No service "))
+        assertEquals(CotPoint.iso(1_010_000L + LiveFeed.PROBLEM_LIFE_MS), attr(problems[0], "stale"))
+        assertTrue(attr(problems[0], "uid")!!.startsWith("signalprobe-d1-sim-1-t-mobile-cell-p"))
+
+        seconds(40, cell("In Service", -100))                         // back in service
+        seconds(1, cell("Emergency Only", null, "Emergency only", MapStyle.EMERGENCY_HEX))
+        seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        seconds(6, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        assertEquals(listOf("No service", "Emergency only", "No service"), sent.mapNotNull { attr(it, "problem") })
+    }
+
+    @Test fun satelliteLeavesOnePointAndItsMarkerFadesWhenItEnds() {
+        seconds(5, cell("In Service", -100))
+        seconds(40, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
+        assertEquals(1, sent.count { attr(it, "problem") == "On satellite" })
+        seconds(1, cell("In Service", -100))                          // satellite ended
+        val last = sent.last { attr(it, "linkType") == "Satellite" }
+        assertEquals(CotPoint.iso(clock - 2000 + LiveFeed.ENDED_MARKER_LIFE_MS), attr(last, "stale"))   // its last second
+    }
+
+    @Test fun theTestPointFadesAfterTenSeconds() {
+        val p = LiveFeed.testPoint("Drive Test", 44.5, -123.0, timeMs = 1_000_000L)
+        assertEquals(CotPoint.iso(1_010_000L), attr(p.xml(), "stale"))
     }
 }

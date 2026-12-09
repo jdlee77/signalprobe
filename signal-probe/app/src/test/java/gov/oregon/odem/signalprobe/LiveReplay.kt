@@ -32,6 +32,7 @@ class LiveReplay {
         }
         fun attr(x: String, n: String) = Regex("$n=\"([^\"]*)\"").find(x)?.groupValues?.get(1)
         println("REPLAY sent=${sent.size} bytes=${sent.sumOf { it.length }}")
+        println("REPLAY pointsOnMap=${sent.map { attr(it, "uid") }.toSet().size} problems=${sent.mapNotNull { attr(it, "problem") }.groupingBy { it }.eachCount()}")
         println("REPLAY byLayer=" + sent.groupingBy { attr(it, "layer") ?: "catch-up" }.eachCount())
         println("REPLAY catchUps=" + sent.filter { attr(it, "catchUp") == "true" }.map { attr(it, "callsign") })
         println("REPLAY labels=" + sent.groupingBy { attr(it, "callsign") }.eachCount())

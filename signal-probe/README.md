@@ -123,18 +123,19 @@ Sends coverage to a TAK server while you drive, so people in the **Drive Test** 
 - **Best for admins:** a package code that links to an auto-enrollment package (it includes the server's certificate, so there's no fingerprint question, and the code holds no password). [qrtak](https://joshuafuller.github.io/qrtak/), a free community tool, makes both the codes and the packages; Signal Probe reads its package layout and fills in the username it includes.
 - QUIC connections aren't supported. A scan that's cancelled or fails keeps the current setup.
 
-Then tap **Send test point** and check that "Signal Probe test point" appears in the mission. It fades after 5 minutes. The mission name can be changed on the same screen (default "Drive Test").
+Then tap **Send test point** and check that "Signal Probe test point" appears in the mission. It fades after 10 seconds, so look right away. The mission name can be changed on the same screen (default "Drive Test").
 
 The app joins the mission through the server's mission service (port 8443, with the phone's certificate), creates it if the server has none by that name, and adds each point it sends, so points appear in ATAK's Data Sync as well as on the map. If the server refuses (for example a mission with a password, or a read-only account), the test point result and the Live line say why; points still reach ATAK devices that joined the mission. If the point doesn't show, tick **Send the test point to everyone** and send again: that point goes to every device on the server, so it tells you whether the mission is the problem. After sending, the app watches the connection for a few seconds and says if the server hung up, which usually means it didn't accept the phone's certificate or account.
 
 **On a drive:** choose an interval at Start (Off, 15 s, 30 s, 1 min, 5 min).
-- **Live Updates:** each interval, every map layer (each SIM's Cell layer, plus Satellite while connected) sends one point. A lost connection or emergency-only shows as that; otherwise the point shows the median strength.
+- **Live Markers (0.15.0):** each map layer (each SIM's Cell layer, plus Satellite while connected) is one marker that moves with the drive. Each interval it moves to the phone's position and shows the latest service: lost service or emergency-only shows as that; otherwise the median strength. A marker fades 15 minutes after its last update (or three intervals, if longer), and a Satellite marker 1 minute after satellite ends, so finished drives leave the map.
+- **Problem Points:** losing service, falling to emergency only, or going onto satellite leaves one point where it happened, labeled with the time (e.g. "SIM 1 T-Mobile · No service 14:32"). It stays 12 hours. Only one per problem, however long it lasts.
 - **Changes:** losing service, regaining it, or switching to satellite sends at once, at most once every 5 s per layer.
-- **No signal:** while the phone can't send, nothing is replayed. When it can send again, one Catch-up Update marks where the gap began and how long each status lasted.
-- **How points look:** the network color, labeled with SIM, carrier and strength (e.g. "SIM 1 T-Mobile · Weak"). They carry no driver, phone or vehicle names, and fade after 24 hours.
+- **No signal:** while the phone can't send, nothing is replayed. When it can send again, one Catch-up Update marks where the gap began and how long each status lasted. It stays 12 hours, like a Problem Point.
+- **How points look:** the network color, labeled with SIM, carrier and strength (e.g. "SIM 1 T-Mobile · Weak"). They carry no driver, phone or vehicle names.
 - **Status:** the status card and notification show "Live: sent 12 s ago", "Live: waiting for signal (4 min)" or "Live: off".
 
-Replaying the first real drive (70 min, 30 s interval) gave 125 Live Updates and 5 Catch-up Updates, about 100 KB per hour.
+Replaying the first real drive (70 min, 30 s interval) sends about 130 messages, about 100 KB per hour. Before 0.15.0 each one was a new point that stayed 24 hours, so that drive left 130 dots on every ATAK map; now it leaves 11: two Live Markers, four Problem Points (2 no service, 2 onto satellite) and five Catch-up Updates. Each point is added to the mission once.
 
 **Not in the trial yet:** posting the full TAK package to the mission at Stop, and queueing it when there's no signal (planned for M5b). The sign-in and certificate steps follow the standard TAK server sign-in service and are tested against a stand-in server, not yet against a real TAK server.
 

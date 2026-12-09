@@ -28,6 +28,6 @@ object TestPointReport {
         }
         append("\n\nIt's placed where this phone last knew its location")
         append(if (locationAgeMin >= 2) " ($locationAgeMin minutes ago)" else "")
-        append(" and fades after 5 minutes.")
+        append(". It fades after 10 seconds, so look right away.")
     }
 }

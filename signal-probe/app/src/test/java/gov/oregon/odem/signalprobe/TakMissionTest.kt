@@ -134,6 +134,9 @@ class TakMissionTest {
             assertTrue(s.send(p.xml()))
             assertNull(s.missionError)
             assertTrue(svc.calls.last().contains(p.uid))
+            val calls = svc.calls.size
+            assertTrue(s.send(p.xml()))                       // the same uid again (a Live Marker moving)
+            assertEquals(calls, svc.calls.size)               // is not added twice
         }
         // A point the server never got is not added.
         val s = MissionSender({ false }, null)
