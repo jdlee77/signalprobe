@@ -123,14 +123,14 @@ class TakSetupTest {
         return TakLink(dir, TakSetup.importPackage(pkg, dir))
     }
 
-    @Test fun aTestPointToEveryoneSeesTheServerAnswer() {
+    @Test fun aTestPointSeesTheServerAnswer() {
         val certs = TakTestCerts(tmp.newFolder("certs"))
         FakeTakServer(certs, greeting = "<event type=\"t-x-takp-v\"/>").use { server ->
-            val check = readyLink(certs, server.port).check(LiveFeed.testPoint(null, 44.94, -123.03).xml(), 1_500)
+            val check = readyLink(certs, server.port).check(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml(), 1_500)
             assertEquals(TakLink.Check(sent = true, stayedOpen = true, answered = true), check)
             val msg = server.got.poll(10, TimeUnit.SECONDS)!!
-            assertFalse(msg.contains("<marti>"))
-            assertTrue(msg.contains("Signal Probe test point (everyone)"))
+            assertTrue(msg.contains("<dest mission=\"Drive Test\"/>"))
+            assertTrue(msg.contains("Signal Probe test point"))
         }
     }
 
@@ -150,12 +150,11 @@ class TakSetupTest {
         val ok = TakLink.Check(sent = true, stayedOpen = true, answered = false)
         val mission = TestPointReport.text(ok, "Drive Test", 0)
         assertTrue(mission.contains("joined the Drive Test mission"))
-        assertTrue(mission.contains("send to everyone"))
+        assertFalse(mission.contains("everyone"))
         assertFalse(mission.contains("minutes ago"))
-        val all = TestPointReport.text(ok, null, 12)
-        assertTrue(all.contains("(everyone)"))
-        assertTrue(all.contains("different groups"))
-        assertTrue(all.contains("12 minutes ago"))
+        assertTrue(TestPointReport.text(ok, "Drive Test", 12).contains("12 minutes ago"))
+        val inChannel = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(false, null, listOf("Red")))
+        assertTrue(inChannel.contains("The Drive Test mission is in channel Red. Only ATAK users in that channel see it"))
         val added = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = true, error = null))
         assertTrue(added.contains("had no Drive Test mission, so this phone created it"))
         assertTrue(added.contains("open Data Sync, join Drive Test"))
@@ -176,7 +175,7 @@ class TakSetupTest {
             )
             val dir = tmp.newFolder("tak")
             val link = TakLink(dir, TakSetup.importPackage(pkg, dir))
-            assertFalse(link.send(LiveFeed.testPoint(null, 44.94, -123.03).xml()))
+            assertFalse(link.send(LiveFeed.testPoint("Drive Test", 44.94, -123.03).xml()))
             assertNotNull(link.lastError)
         }
     }

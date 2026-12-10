@@ -170,7 +170,7 @@ class ProbeService : Service() {
         startForegroundNow()
         try {
             begin(intent?.getStringExtra(EXTRA_NAME)?.trim()?.takeIf { it.isNotEmpty() },
-                intent?.getIntExtra(EXTRA_LIVE_S, 0) ?: 0,
+                intent?.getIntExtra(EXTRA_LIVE_M, 0) ?: 0,
                 intent?.getIntExtra(EXTRA_KEEP_MIN, LiveFeed.DEFAULT_KEEP_MIN) ?: LiveFeed.DEFAULT_KEEP_MIN,
                 intent?.getStringExtra(EXTRA_PLACEMENT),
                 intent?.getIntExtra(EXTRA_SPEED_MB, 0) ?: 0)
@@ -200,7 +200,7 @@ class ProbeService : Service() {
 
     private var driveName: String? = null
 
-    private fun begin(name: String?, liveSeconds: Int, keepMin: Int, placement: String?, speedMb: Int) {
+    private fun begin(name: String?, liveSpacingM: Int, keepMin: Int, placement: String?, speedMb: Int) {
         driveName = name
         this.placement = placement
         ProbeState.running = true
@@ -231,7 +231,7 @@ class ProbeService : Service() {
         }
 
         File(dir, "device.json").writeText(deviceInfo(infos).toString(2))
-        startLiveFeed(dir, infos, liveSeconds, keepMin)
+        startLiveFeed(dir, infos, liveSpacingM, keepMin)
         startSpeedTests(dir, speedMb)
 
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
@@ -247,8 +247,8 @@ class ProbeService : Service() {
         main.postDelayed(autosave, RawZip.AUTOSAVE_MS)
     }
 
-    private fun startLiveFeed(dir: File, infos: List<android.telephony.SubscriptionInfo>, seconds: Int, keepMin: Int) {
-        if (seconds <= 0) { liveNote = "Live: off"; return }
+    private fun startLiveFeed(dir: File, infos: List<android.telephony.SubscriptionInfo>, spacingM: Int, keepMin: Int) {
+        if (spacingM <= 0) { liveNote = "Live: off"; return }
         val takDir = File(filesDir, "tak")
         val config = TakSetup.load(takDir)
         if (config == null || !config.ready) { liveNote = "Live: off (set up TAK first)"; return }
@@ -257,9 +257,10 @@ class ProbeService : Service() {
         liveLink = link
         val sender = MissionSender(link, TakMission(takDir, config, config.mission))
         liveSender = sender
-        live = LiveFeed(seconds * 1000L, config.mission, sender, keepMs = keepMin * 60_000L)
+        live = LiveFeed(spacingM.toDouble(), config.mission, sender, keepMs = keepMin * 60_000L)
         liveExec = Executors.newSingleThreadExecutor()
-        event("liveFeed", JSONObject().put("intervalS", seconds).put("keepMin", keepMin).put("server", config.host).put("mission", config.mission))
+        event("liveFeed", JSONObject().put("spacingM", spacingM).put("keepMin", keepMin).put("server", config.host).put("mission", config.mission)
+            .put("channel", config.channel ?: JSONObject.NULL))
         liveMission = config.mission
         driveLabel = RunMeta.displayName(dir)
     }
@@ -888,7 +889,7 @@ class ProbeService : Service() {
         fun iso(ms: Long): String = synchronized(isoFmt) { isoFmt.format(Date(ms)) }
 
         const val EXTRA_NAME = "name"
-        const val EXTRA_LIVE_S = "liveSeconds"
+        const val EXTRA_LIVE_M = "liveSpacingMeters"
         const val EXTRA_KEEP_MIN = "liveKeepMinutes"
         const val EXTRA_PLACEMENT = "placement"
         const val EXTRA_SPEED_MB = "speedBudgetMb"
@@ -896,9 +897,9 @@ class ProbeService : Service() {
         const val ACTION_SPOT = "spotTest"
         const val ACTION_CANCEL_SPOT = "cancelSpotTest"
         const val ACTION_RAISE_BUDGET = "raiseBudget"
-        fun start(ctx: Context, name: String?, liveSeconds: Int = 0, placement: String? = null, speedBudgetMb: Int = 0, keepMin: Int = LiveFeed.DEFAULT_KEEP_MIN) =
+        fun start(ctx: Context, name: String?, liveSpacingM: Int = 0, placement: String? = null, speedBudgetMb: Int = 0, keepMin: Int = LiveFeed.DEFAULT_KEEP_MIN) =
             ctx.startForegroundService(Intent(ctx, ProbeService::class.java).putExtra(EXTRA_NAME, name)
-                .putExtra(EXTRA_LIVE_S, liveSeconds).putExtra(EXTRA_KEEP_MIN, keepMin)
+                .putExtra(EXTRA_LIVE_M, liveSpacingM).putExtra(EXTRA_KEEP_MIN, keepMin)
                 .putExtra(EXTRA_PLACEMENT, placement).putExtra(EXTRA_SPEED_MB, speedBudgetMb))
         /** The app is on screen when these are sent, so a plain start is allowed. */
         fun spotTest(ctx: Context, video: Boolean) =

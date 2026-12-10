@@ -51,6 +51,11 @@ data class TakConfig(
     val account: String? = null,
     /** The server's web and mission service (Data Sync), which takes this phone's certificate. */
     val apiPort: Int = 8443,
+    /**
+     * The TAK channel (server group) the mission is made in, so the people in that channel see it in
+     * Data Sync. Null: the account's own channels, as before.
+     */
+    val channel: String? = null,
 ) {
     val ready get() = protocol == "tcp" || clientFile != null
 
@@ -59,13 +64,14 @@ data class TakConfig(
         .put("trustPassword", trustPassword ?: JSONObject.NULL).put("clientFile", clientFile ?: JSONObject.NULL)
         .put("clientPassword", clientPassword ?: JSONObject.NULL).put("enroll", enroll).put("enrollPort", enrollPort)
         .put("mission", mission).put("account", account ?: JSONObject.NULL).put("apiPort", apiPort)
+        .put("channel", channel ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject) = TakConfig(
             o.getString("host"), o.getInt("port"), o.getString("protocol"), o.optString("description"),
             o.str("trustFile"), o.str("trustPassword"), o.str("clientFile"), o.str("clientPassword"),
             o.optBoolean("enroll"), o.optInt("enrollPort", 8446), o.optString("mission", "Drive Test"), o.str("account"),
-            o.optInt("apiPort", 8443),
+            o.optInt("apiPort", 8443), o.str("channel"),
         )
         private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }
     }
