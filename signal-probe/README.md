@@ -1,8 +1,8 @@
-# Signal Probe (M1 test app)
+# Signal Probe
 
-A throwaway Android app that records everything a phone reports about its radios, so we learn what real phones can measure before building the drive test app. See `../docs/phase-1-plan.md`, milestone M1.
+The Android drive test app. It records everything a phone reports about its radios once a second with GPS, runs speed tests, sends live coverage to a TAK server, and exports files for map apps. It started as the throwaway test app of milestone M1 (`../docs/phase-1-plan.md`) and grew into the drive test app itself.
 
-It is not the real app: no map on screen and no ArcGIS. It records, and exports files for map apps.
+It has no map on screen and does not upload to ArcGIS Online (dropped, see `../docs/adr/0011-no-automatic-arcgis-upload.md`): its exports open in CalTopo, ATAK, Google Earth and ArcGIS.
 
 ## What it answers
 
