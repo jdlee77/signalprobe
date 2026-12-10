@@ -159,6 +159,8 @@ class MainActivity : Activity() {
         super.onResume()
         // Drives that stopped without signal are posted to the mission once the phone can reach the server.
         if (!ProbeState.running) Thread { DriveSync.sendPending(applicationContext) }.start()
+        // A newer test build on the Releases page is offered once a day at most, never during a drive.
+        if (!ProbeState.running && System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0) > Updates.AUTO_CHECK_MS) checkForUpdate(quiet = true)
         applyKeepScreenOn()
         shownRunning = null
         ui.post(refresh)
@@ -555,6 +557,7 @@ class MainActivity : Activity() {
             .setTitle("About Signal Probe")
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Close", null)
+            .setNeutralButton("Check for updates") { _, _ -> checkForUpdate(quiet = false) }
             .show()
     }
 
@@ -956,6 +959,76 @@ class MainActivity : Activity() {
     }
 
     /** Builds one map file per SIM with [build], saves them to Downloads/SignalProbe, and opens the share menu. */
+    // ---------- Updates from the Releases page ----------
+
+    private val versionName get() = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+
+    /** [quiet]: the automatic daily check says nothing unless there is a version the person hasn't turned down. */
+    private fun checkForUpdate(quiet: Boolean) {
+        val current = versionName
+        if (!quiet) toast("Checking for updates…")
+        Thread {
+            val result = runCatching { Updates.check(current) }
+            ui.post {
+                if (isFinishing) return@post
+                prefs.edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
+                result.onFailure { if (!quiet) AlertDialog.Builder(this).setTitle("Couldn't check for updates").setMessage(it.message).setPositiveButton("OK", null).show() }
+                val r = result.getOrNull()
+                when {
+                    result.isFailure -> Unit
+                    r == null -> if (!quiet) AlertDialog.Builder(this).setTitle("Signal Probe is up to date")
+                        .setMessage("This is $current, the newest version on the Releases page.").setPositiveButton("OK", null).show()
+                    quiet && prefs.getString("updateDeclined", null) == r.version -> Unit
+                    else -> offerUpdate(r, current)
+                }
+            }
+        }.start()
+    }
+
+    private fun offerUpdate(r: Updates.Release, current: String) {
+        val notes = r.notes.take(1500).ifEmpty { "No notes for this version." }
+        AlertDialog.Builder(this)
+            .setTitle("Signal Probe ${r.version} is available")
+            .setMessage("You have $current. Download: %.1f MB.\n\n$notes".format(r.sizeBytes / 1_048_576.0))
+            .setPositiveButton("Update") { _, _ -> downloadUpdate(r) }
+            .setNegativeButton("Not now") { _, _ -> prefs.edit().putString("updateDeclined", r.version).apply() }
+            .show()
+    }
+
+    private fun downloadUpdate(r: Updates.Release) {
+        if (ProbeState.running) { toast("Stop recording first: updating closes the app."); return }
+        if (!packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this).setTitle("Allow updates")
+                .setMessage("Android needs your OK for Signal Probe to install its own updates. On the next screen, turn on \"Allow from this source\", come back, and tap Update again.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        val note = TextView(this).apply { text = "Downloading ${r.version}…"; textSize = 15f }
+        val wait = AlertDialog.Builder(this).setView(padded(note)).setCancelable(false).show()
+        Thread {
+            val result = runCatching {
+                val apk = Updates.download(r, File(cacheDir, "update")) { pct -> ui.post { note.text = "Downloading ${r.version}… $pct%" } }
+                UpdateInstaller.problem(this, apk)?.let { throw java.io.IOException(it) }
+                apk
+            }
+            ui.post {
+                wait.dismiss()
+                result.onSuccess { apk ->
+                    try { UpdateInstaller.install(this, apk) }
+                    catch (e: Exception) { AlertDialog.Builder(this).setTitle("Update").setMessage("Android could not start the install: ${e.javaClass.simpleName}").setPositiveButton("OK", null).show() }
+                }.onFailure { e ->
+                    AlertDialog.Builder(this).setTitle("Update not installed").setMessage(e.message ?: "Something went wrong.")
+                        .setPositiveButton("OK", null)
+                        .setNeutralButton("Open Releases page") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.RELEASES_PAGE))) }
+                        .show()
+                }
+            }
+        }.start()
+    }
+
     /** Posts the whole drive's TAK package to the mission, replacing any copy sent before. */
     private fun sendDriveToTak(dir: File) {
         val c = TakSetup.load(takDir)?.takeIf { it.ready } ?: run { toast("Set up TAK first (TAK button at the top)."); return }

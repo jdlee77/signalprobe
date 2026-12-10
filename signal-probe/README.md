@@ -22,7 +22,15 @@ It is not the real app: no map on screen and no ArcGIS. It records, and exports 
 3. Play Protect may warn about an unknown developer. Choose **Install anyway**. That's expected for a test build.
 4. Open **Signal Probe**, tap **Start recording**, and allow **precise** location, phone, and notifications.
 
-The build is signed with a test key. If a later version won't install over this one, uninstall Signal Probe first.
+From 0.17.1 every release is signed with the project's permanent key (see Build → Signing), so each one installs over the last. Copies before 0.17.1 used a temporary test key: to move to 0.17.1, export your drives, uninstall Signal Probe, and install 0.17.1 once.
+
+### Updating from inside the app (0.17.0)
+
+Once a day when the app opens (never during a drive), Signal Probe checks this project's [Releases page](https://github.com/jdlee77/signalprobe/releases) for a newer app release (tags `app-<version>`, with the APK attached; ATAK plugin releases and drafts are skipped). **About → Check for updates** checks right away. When there is one, it shows the version, the download size and the release notes, with **Update** and **Not now** (the daily check then stays quiet about that version).
+
+**Update** downloads the APK and checks it before installing: it must be Signal Probe, newer than this copy, and signed with the same key. The first time, Android asks you to let Signal Probe install apps ("Allow from this source"). Android then asks you to confirm the update, and the app restarts as the new version; drives, settings and the TAK setup are kept. An APK signed with a different key can't update this copy: the app says so, and the way forward is to export drives, uninstall, and install from the Releases page.
+
+To publish an update: create a release tagged `app-<version>` (for example `app-0.17.0`) and attach the APK. Pre-release counts; draft doesn't.
 
 ## Field test
 
@@ -101,7 +109,7 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 
 ## About
 
-**About** (top right) gives a short description of the app, its version, and the credit. The bottom of the main screen also shows "Created by Jon Lee", which opens https://jdlee77.github.io.
+**About** (top right) gives a short description of the app, its version, and the credit, and has **Check for updates**. The bottom of the main screen also shows "Created by Jon Lee", which opens https://jdlee77.github.io.
 
 ## Live Feed to TAK (trial)
 
@@ -208,6 +216,21 @@ Roughly 5–15 MB per hour on the phone, depending on how many cells are visible
 ```
 
 Needs JDK 17+ and the Android SDK (platform 36). Output: `app/build/outputs/apk/debug/app-debug.apk`. Minimum Android 12.
+
+### Signing
+
+From 0.17.1, published builds are signed with the project's permanent key (certificate `CN=Signal Probe, O=Signal Probe`, SHA-256 `07:AF:2C:77:E1:99:9F:CD:B0:5B:E8:02:8D:54:52:1C:99:89:35:EB:E3:92:9D:97:73:F2:E2:38:7F:18:DB:01`). Android installs an update only over a copy signed with the same key, so every release must use it, and in-app updates depend on it.
+
+The key file and its password are kept by the project owner, never in this repo (`.gitignore` blocks `*.p12`, `*.jks`, `*.keystore` and `keystore.properties`). To build a signed copy, put a `keystore.properties` file at `~/.signalprobe/keystore.properties`, or anywhere named by the `SIGNALPROBE_SIGNING` environment variable:
+
+```properties
+storeFile=/full/path/to/signalprobe-release.p12
+storePassword=…
+keyAlias=signalprobe
+keyPassword=…
+```
+
+Without it the build falls back to Gradle's own debug key: fine for trying changes, but that APK can't update a published copy. Check which key an APK has with `apksigner verify --print-certs`. Copies installed before 0.17.1 used a temporary test key: export drives, uninstall, then install 0.17.1 once; updates work from then on.
 
 ### The coverage rules (`rules/`)
 

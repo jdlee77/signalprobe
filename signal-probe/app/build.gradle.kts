@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,8 +13,30 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.16.0"
+        versionCode = 26
+        versionName = "0.17.1"
+    }
+
+    // Published builds are signed with the project's permanent key, so every release can update the
+    // last one (in-app updates included). The key and its passwords never go in this repo: they are
+    // read from a keystore.properties file named by SIGNALPROBE_SIGNING, or ~/.signalprobe/keystore.properties.
+    // Without one, Gradle's usual debug key is used (fine for trying changes, but those builds can't
+    // update a published copy). See README → Signing.
+    val signingProps = (System.getenv("SIGNALPROBE_SIGNING")?.let { file(it) }
+        ?: file(System.getProperty("user.home") + "/.signalprobe/keystore.properties"))
+        .takeIf { it.exists() }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    val permanent = signingProps?.let { p ->
+        signingConfigs.create("permanent") {
+            storeFile = file(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        getByName("debug") { if (permanent != null) signingConfig = permanent }
+        getByName("release") { if (permanent != null) signingConfig = permanent }
     }
 
     // h3-java ships its Android native libraries inside the jar, where Android can't load them.

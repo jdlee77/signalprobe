@@ -5,3 +5,9 @@ local.properties
 *.iml
 .idea/
 *.apk
+
+# The permanent signing key and its passwords never go in the repo (README → Signing)
+keystore.properties
+*.p12
+*.jks
+*.keystore
