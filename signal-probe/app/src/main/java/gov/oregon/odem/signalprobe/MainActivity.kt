@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var pendingName: String? = null
     /** Live Feed interval chosen at Start (0 = off). */
     private var pendingLive = 0
+    private var pendingKeepMin = LiveFeed.DEFAULT_KEEP_MIN
     private var pendingPlacement: String? = null
     /** Data Budget chosen at Start in MB (0 = speed tests off). */
     private var pendingSpeedMb = 0
@@ -156,6 +157,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Drives that stopped without signal are posted to the mission once the phone can reach the server.
+        if (!ProbeState.running) Thread { DriveSync.sendPending(applicationContext) }.start()
         applyKeepScreenOn()
         shownRunning = null
         ui.post(refresh)
@@ -218,7 +221,13 @@ class MainActivity : Activity() {
                     RunMeta.startedText(dir),
                     if (live) "recording now" else "$mins min",
                     "%.1f MB".format(mb),
-                ).joinToString(" · ")
+                    when {
+                        live -> null
+                        DriveSync.isPending(dir) -> "waiting to send to TAK"
+                        DriveSync.sentHash(dir) != null -> "in TAK mission"
+                        else -> null
+                    },
+                ).filterNotNull().joinToString(" · ")
                 Triple(dir, RunMeta.displayName(dir), detail) to live
             }
             ui.post {
@@ -254,6 +263,7 @@ class MainActivity : Activity() {
             "Export: TAK / Google Earth map (KMZ)",
             "Export: TAK data package (all SIMs)",
             "Export: raw data for analysis (ZIP)",
+            "Send to TAK mission (Data Sync)",
             "Rename",
             "Delete",
         )
@@ -265,8 +275,9 @@ class MainActivity : Activity() {
                     1 -> exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz")) }
                     2 -> exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak")) }
                     3 -> shareRaw(dir)
-                    4 -> rename(dir)
-                    5 -> confirmDelete(dir)
+                    4 -> sendDriveToTak(dir)
+                    5 -> rename(dir)
+                    6 -> confirmDelete(dir)
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -331,10 +342,20 @@ class MainActivity : Activity() {
             isEnabled = tak != null
             for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
         }
+        val keepChoices = LiveFeed.KEEP_CHOICES_MIN
+        val keepGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            keepChoices.forEachIndexed { i, m -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = LiveFeed.keepLabel(m) }) }
+            check(keepChoices.indexOf(prefs.getInt("liveKeepMin", LiveFeed.DEFAULT_KEEP_MIN)).coerceAtLeast(0) + 1)
+            for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
+        }
+        val keepLabel = sectionLabel("KEEP THE TRAIL ON TAK MAPS FOR")
         val liveHint = TextView(this).apply {
             textSize = 13f; alpha = 0.7f
             text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
-                else "Coverage is visible to everyone on the TAK server's ${tak.mission} mission. Name the route, not people."
+                else "Each SIM is one moving dot with a trail of coverage dots behind it; places where service dropped stay at least 12 hours. " +
+                    "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync. " +
+                    "Everyone in the mission can see it. Name the route, not people."
         }
         // Speed tests (docs/adr/0009): off until turned on here, with a warning and a Data Budget.
         val server = prefs.getString("speedServer", null)
@@ -372,6 +393,8 @@ class MainActivity : Activity() {
             addView(placementGroup, spaced(4))
             addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
             addView(liveGroup, spaced(4))
+            addView(keepLabel, spaced(10))
+            addView(keepGroup, spaced(4))
             addView(liveHint, spaced(4))
             addView(sectionLabel("SPEED TESTS"), spaced(20))
             addView(speedSwitch, spaced(4))
@@ -392,10 +415,11 @@ class MainActivity : Activity() {
             pendingName = field.text.toString().trim().ifEmpty { null }
             pendingPlacement = picked.label
             pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
+            pendingKeepMin = keepChoices.getOrElse(keepGroup.checkedRadioButtonId - 1) { LiveFeed.DEFAULT_KEEP_MIN }
             val budgetMb = budgets.getOrElse(budgetGroup.checkedRadioButtonId - 1) { SpeedRules.DEFAULT_BUDGET_MB }
             pendingSpeedMb = if (server != null && speedSwitch.isChecked) budgetMb else 0
             prefs.edit().putString("placement", picked.label).apply {
-                if (tak != null) putInt("liveInterval", pendingLive)
+                if (tak != null) putInt("liveInterval", pendingLive).putInt("liveKeepMin", pendingKeepMin)
                 if (server != null) putBoolean("speedOn", speedSwitch.isChecked).putInt("speedBudgetMb", budgetMb)
             }.apply()
             dialog.dismiss()
@@ -406,7 +430,7 @@ class MainActivity : Activity() {
     private fun start() {
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
-        ProbeService.start(this, pendingName, pendingLive, pendingPlacement, pendingSpeedMb)
+        ProbeService.start(this, pendingName, pendingLive, pendingPlacement, pendingSpeedMb, pendingKeepMin)
         shownRunning = null
         ui.postDelayed({ refreshRecordings() }, 1500)
     }
@@ -932,6 +956,17 @@ class MainActivity : Activity() {
     }
 
     /** Builds one map file per SIM with [build], saves them to Downloads/SignalProbe, and opens the share menu. */
+    /** Posts the whole drive's TAK package to the mission, replacing any copy sent before. */
+    private fun sendDriveToTak(dir: File) {
+        val c = TakSetup.load(takDir)?.takeIf { it.ready } ?: run { toast("Set up TAK first (TAK button at the top)."); return }
+        background("Sending the whole drive to the ${c.mission} mission…", { DriveSync.send(applicationContext, dir, c) }) { r ->
+            AlertDialog.Builder(this).setTitle("Drive sent to TAK")
+                .setMessage("\"${r.name}\" is in the ${c.mission} mission" + (if (r.replaced) ", replacing the copy sent before" else "") +
+                    ". In ATAK, open Data Sync, then ${c.mission}, and tap the drive to open it. It stays until someone removes it.")
+                .setPositiveButton("OK", null).show()
+        }
+    }
+
     private fun exportMapPoints(format: String, dir: File, build: (File) -> GeoJsonExport.Result) {
         Toast.makeText(this, "Building $format map points…", Toast.LENGTH_SHORT).show()
         Thread {

@@ -43,30 +43,56 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
 
     /** Adds points already sent to the server, by their uid. Joins first if needed. */
     fun add(uids: List<String>) {
-        if (uids.isEmpty()) return
+        if (uids.isNotEmpty()) addContent(JSONObject().put("uids", JSONArray(uids)), "add points to the $name mission")
+    }
+
+    /**
+     * Uploads a file (a TAK data package) to the server's file store and adds it to the mission, so it
+     * shows in Data Sync. Returns the file's hash, the server's name for it.
+     */
+    fun addFile(fileName: String, bytes: ByteArray): String {
         if (!joined) join()
-        val body = JSONObject().put("uids", JSONArray(uids)).toString()
-        val put = call("PUT", "$path/contents?creatorUid=${enc(clientUid)}", body)
+        val safe = fileName.replace(Regex("[^\\p{L}\\p{N} ._()\\-]"), "-")
+        val up = call("POST", "/Marti/sync/upload?name=${enc(safe)}&keywords=missionpackage&creatorUid=${enc(clientUid)}",
+            bytes, "application/x-zip-compressed")
+        if (up.code !in 200..201) throw refused(up.code, "store the drive's package")
+        val hash = try { JSONObject(up.body).optString("Hash") } catch (_: Exception) { "" }
+        if (hash.isEmpty()) throw TakSetupException("The server stored the drive's package but did not say where.")
+        addContent(JSONObject().put("hashes", JSONArray(listOf(hash))), "add the drive to the $name mission")
+        return hash
+    }
+
+    /** Takes a file out of the mission (an older copy of a drive). The server keeps the file itself. */
+    fun removeFile(hash: String) {
+        if (!joined) join()
+        val del = call("DELETE", "$path/contents?hash=${enc(hash)}&creatorUid=${enc(clientUid)}")
+        if (del.code !in 200..204 && del.code != 404) throw refused(del.code, "replace the older copy of the drive", readOnly = true)
+    }
+
+    private fun addContent(content: JSONObject, what: String) {
+        if (!joined) join()
+        val put = call("PUT", "$path/contents?creatorUid=${enc(clientUid)}", content.toString().toByteArray(), "application/json")
         if (put.code == 401 || put.code == 403) joined = false
-        if (put.code !in 200..201) throw refused(put.code, "add points to the $name mission", readOnly = true)
+        if (put.code !in 200..201) throw refused(put.code, what, readOnly = true)
     }
 
     private class Answer(val code: Int, val body: String)
 
-    private fun call(method: String, pathAndQuery: String, json: String? = null): Answer {
+    private fun call(method: String, pathAndQuery: String, body: ByteArray? = null, contentType: String? = null): Answer {
         val conn = URL("https://${config.host}:${config.apiPort}$pathAndQuery").openConnection() as HttpsURLConnection
         conn.sslSocketFactory = TakSetup.sslContext(dir, config).socketFactory
         conn.setHostnameVerifier { h, s -> TakSetup.serverNameOk(dir, config, h, s) }
-        conn.connectTimeout = 10_000; conn.readTimeout = 20_000
+        conn.connectTimeout = 10_000; conn.readTimeout = if (body != null && body.size > 100_000) 120_000 else 20_000
         conn.instanceFollowRedirects = false
         conn.requestMethod = method
         conn.setRequestProperty("Accept", "application/json")
         token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
         try {
-            if (json != null) {
+            if (body != null) {
                 conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(json.toByteArray()) }
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.setRequestProperty("Content-Type", contentType ?: "application/octet-stream")
+                conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { String(it.readBytes()) } ?: ""

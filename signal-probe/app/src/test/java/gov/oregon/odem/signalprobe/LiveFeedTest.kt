@@ -9,7 +9,10 @@ class LiveFeedTest {
     private var clock = 1_000_000L
     private val sent = mutableListOf<String>()
     private var online = true
-    private val feed = LiveFeed(30_000, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1")
+    private val feed = LiveFeed(30_000, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1",
+        keepMs = 60 * 60_000L)
+    /** The moving Live Marker updates only, without Trail and Problem Points. */
+    private val markers get() = sent.filter { attr(it, "trail") == null && attr(it, "problem") == null && attr(it, "catchUp") == null }
 
     private fun cell(status: String, dbm: Int?, strength: String = "Fair", color: String = "#E20074") = JSONObject()
         .put("layer", "SIM 1 T-Mobile · Cell").put("serviceStatus", status).put("strength", strength)
@@ -25,14 +28,14 @@ class LiveFeedTest {
 
     @Test fun onePerIntervalWithTheMedianStrength() {
         seconds(1, cell("In Service", -95))                      // first second: a new layer sends at once
-        assertEquals(1, sent.size)
+        assertEquals(1, markers.size)
         for (d in listOf(-80, -120, -100, -101, -99)) seconds(1, cell("In Service", d))
         seconds(24, cell("In Service", -100))
-        assertEquals(1, sent.size)                               // nothing more until 30 s have passed
+        assertEquals(1, markers.size)                            // nothing more until 30 s have passed
         seconds(1, cell("In Service", -100))
-        assertEquals(2, sent.size)
-        assertEquals("-100", attr(sent[1], "signalDbm"))         // median, not the -120 spike
-        assertEquals("SIM 1 T-Mobile · Fair", attr(sent[1], "callsign"))
+        assertEquals(2, markers.size)
+        assertEquals("-100", attr(markers[1], "signalDbm"))      // median, not the -120 spike
+        assertEquals("SIM 1 T-Mobile · Fair", attr(markers[1], "callsign"))
         assertTrue(sent.all { it.contains("<dest mission=\"Drive Test\"/>") })
     }
 
@@ -40,21 +43,21 @@ class LiveFeedTest {
         seconds(10, cell("In Service", -100))
         val before = sent.size
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(before + 2, sent.size)                      // the marker update and a Problem Point
-        assertEquals(listOf("No Service", "No Service"), sent.takeLast(2).map { attr(it, "serviceStatus") })
+        assertEquals(before + 3, sent.size)                      // a Trail Point, the marker update and a Problem Point
+        assertEquals(listOf("No Service", "No Service", "No Service"), sent.takeLast(3).map { attr(it, "serviceStatus") })
         // Flickering back and forth within 5 s doesn't flood the server.
         seconds(1, cell("In Service", -100)); seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(before + 2, sent.size)
+        assertEquals(before + 3, sent.size)
     }
 
     @Test fun satelliteGetsItsOwnUpdatesAndALastOneWhenItEnds() {
         seconds(5, cell("In Service", -100))
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
-        assertTrue(sent.any { attr(it, "linkType") == "Satellite" })
-        val satCount = sent.count { attr(it, "linkType") == "Satellite" }
+        assertTrue(markers.any { attr(it, "linkType") == "Satellite" })
+        val satCount = markers.count { attr(it, "linkType") == "Satellite" }
         seconds(10, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
         seconds(1, cell("In Service", -100))                     // satellite ended
-        assertEquals(satCount + 1, sent.count { attr(it, "linkType") == "Satellite" })
+        assertEquals(satCount + 1, markers.count { attr(it, "linkType") == "Satellite" })
     }
 
     @Test fun aDeadZoneBecomesOneCatchUpUpdate() {
@@ -77,10 +80,9 @@ class LiveFeedTest {
 
     @Test fun eachRadioIsOneMarkerThatMovesAndFades() {
         seconds(95, cell("In Service", -100))
-        val markers = sent.filter { attr(it, "problem") == null }
         assertTrue(markers.size >= 3)
         assertEquals(setOf("signalprobe-d1-sim-1-t-mobile-cell"), markers.map { attr(it, "uid") }.toSet())
-        assertEquals(CotPoint.iso(1_000_000L + LiveFeed.MARKER_LIFE_MS), attr(sent[0], "stale"))
+        assertEquals(CotPoint.iso(1_000_000L + LiveFeed.MARKER_LIFE_MS), attr(markers[0], "stale"))
         assertTrue(sent.none { attr(it, "problem") != null })        // all good: nothing left behind
     }
 
@@ -106,8 +108,27 @@ class LiveFeedTest {
         seconds(40, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), sat)
         assertEquals(1, sent.count { attr(it, "problem") == "On satellite" })
         seconds(1, cell("In Service", -100))                          // satellite ended
-        val last = sent.last { attr(it, "linkType") == "Satellite" }
+        val last = markers.last { attr(it, "linkType") == "Satellite" }
         assertEquals(CotPoint.iso(clock - 2000 + LiveFeed.ENDED_MARKER_LIFE_MS), attr(last, "stale"))   // its last second
+    }
+
+    @Test fun eachUpdateLeavesATrailPointForTheChosenTime() {
+        seconds(65, cell("In Service", -100))
+        val trail = sent.filter { attr(it, "trail") == "true" }
+        assertEquals(markers.size, trail.size)                       // one Trail Point per marker update
+        assertEquals(trail.size, trail.map { attr(it, "uid") }.toSet().size)   // each its own point
+        assertEquals(CotPoint.iso(1_000_000L + 60 * 60_000L), attr(trail[0], "stale"))
+        assertTrue(LiveFeed.KEEP_CHOICES_MIN.contains(LiveFeed.DEFAULT_KEEP_MIN))
+        assertEquals(listOf("15 min", "1 h", "12 h", "24 h", "7 days"), LiveFeed.KEEP_CHOICES_MIN.map { LiveFeed.keepLabel(it) })
+    }
+
+    @Test fun problemPointsStayAtLeastAsLongAsTheTrail() {
+        var t = 1_000_000L
+        val out = mutableListOf<String>()
+        val week = LiveFeed(30_000, "Drive Test", { out += it; true }, { t }, "d2", keepMs = 7 * 24 * 60 * 60_000L)
+        week.offer(listOf(cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX)), 44.5, -123.0, 4.0)
+        val p = out.single { attr(it, "problem") != null }
+        assertEquals(CotPoint.iso(1_000_000L + 7 * 24 * 60 * 60_000L), attr(p, "stale"))
     }
 
     @Test fun theTestPointFadesAfterTenSeconds() {
