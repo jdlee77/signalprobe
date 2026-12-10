@@ -9,7 +9,8 @@ class LiveFeedTest {
     private var clock = 1_000_000L
     private val sent = mutableListOf<String>()
     private var online = true
-    private val feed = LiveFeed(30_000, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1",
+    private var lat = 44.5
+    private val feed = LiveFeed(250.0, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1",
         keepMs = 60 * 60_000L)
     /** The moving Live Marker updates only, without Trail and Problem Points. */
     private val markers get() = sent.filter { attr(it, "trail") == null && attr(it, "problem") == null && attr(it, "catchUp") == null }
@@ -21,26 +22,41 @@ class LiveFeedTest {
     private val sat = JSONObject().put("layer", "SIM 1 T-Mobile · Satellite").put("serviceStatus", "In Service")
         .put("strength", "Satellite level 2 of 4").put("linkType", "Satellite").put("marker-color", MapStyle.SATELLITE_HEX)
 
-    /** Runs [n] seconds, each offering [points]. */
-    private fun seconds(n: Int, vararg points: JSONObject) = repeat(n) { feed.offer(points.toList(), 44.5, -123.0, 4.0); clock += 1000 }
+    /** Runs [n] seconds, each offering [points], moving north [mps] meters each second (0: parked). */
+    private fun seconds(n: Int, vararg points: JSONObject, mps: Double = 0.0) = repeat(n) {
+        feed.offer(points.toList(), lat, -123.0, 4.0); clock += 1000; lat += mps / 111_194.93
+    }
 
     private fun attr(xml: String, name: String) = Regex("$name=\"([^\"]*)\"").find(xml)?.groupValues?.get(1)
 
-    @Test fun onePerIntervalWithTheMedianStrength() {
-        seconds(1, cell("In Service", -95))                      // first second: a new layer sends at once
+    @Test fun onePerSpacingWithTheMedianStrength() {
+        seconds(1, cell("In Service", -95), mps = 26.0)          // first second: a new layer sends at once
         assertEquals(1, markers.size)
-        for (d in listOf(-80, -120, -100, -101, -99)) seconds(1, cell("In Service", d))
-        seconds(24, cell("In Service", -100))
-        assertEquals(1, markers.size)                            // nothing more until 30 s have passed
-        seconds(1, cell("In Service", -100))
+        for (d in listOf(-80, -120, -100, -101, -99)) seconds(1, cell("In Service", d), mps = 26.0)
+        seconds(4, cell("In Service", -100), mps = 26.0)
+        assertEquals(1, markers.size)                            // nothing more until 250 m are driven
+        seconds(1, cell("In Service", -100), mps = 26.0)         // 260 m
         assertEquals(2, markers.size)
         assertEquals("-100", attr(markers[1], "signalDbm"))      // median, not the -120 spike
         assertEquals("SIM 1 T-Mobile", attr(markers[1], "callsign"))   // short: the color shows the coverage
         assertTrue(sent.all { it.contains("<dest mission=\"Drive Test\"/>") })
     }
 
+    @Test fun aParkedVehicleLeavesOneTrailPointAndKeepsItsMarkerAlive() {
+        seconds(20 * 60, cell("In Service", -100))
+        assertEquals(1, sent.count { attr(it, "trail") == "true" })   // no pile of dots at the stop
+        assertEquals(4, markers.size)                                  // the first, then every 5 minutes
+        val last = markers.last()
+        assertEquals(CotPoint.iso(1_000_000L + 15 * 60_000L + LiveFeed.MARKER_LIFE_MS), attr(last, "stale"))
+        // Service lost while parked: the marker and a Problem Point, but no extra Trail Point on the same spot.
+        seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
+        assertEquals(1, sent.count { attr(it, "trail") == "true" })
+        assertEquals(1, sent.count { attr(it, "problem") == "No service" })
+        assertEquals(listOf("Off", "100 m", "250 m", "500 m", "1 km"), LiveFeed.SPACINGS_M.map { LiveFeed.spacingLabel(it) })
+    }
+
     @Test fun losingServiceSendsAtOnceAndWins() {
-        seconds(10, cell("In Service", -100))
+        seconds(10, cell("In Service", -100), mps = 10.0)
         val before = sent.size
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
         assertEquals(before + 3, sent.size)                      // a Trail Point, the marker update and a Problem Point
@@ -79,7 +95,7 @@ class LiveFeedTest {
     }
 
     @Test fun eachRadioIsOneMarkerThatMovesAndFades() {
-        seconds(95, cell("In Service", -100))
+        seconds(95, cell("In Service", -100), mps = 26.0)
         assertTrue(markers.size >= 3)
         assertEquals(setOf("signalprobe-d1-sim-1-t-mobile-cell"), markers.map { attr(it, "uid") }.toSet())
         assertEquals(CotPoint.iso(1_000_000L + LiveFeed.MARKER_LIFE_MS), attr(markers[0], "stale"))
@@ -113,7 +129,7 @@ class LiveFeedTest {
     }
 
     @Test fun eachUpdateLeavesATrailPointForTheChosenTime() {
-        seconds(65, cell("In Service", -100))
+        seconds(65, cell("In Service", -100), mps = 26.0)
         val trail = sent.filter { attr(it, "trail") == "true" }
         assertEquals(markers.size, trail.size)                       // one Trail Point per marker update
         // Trail Points draw with no text, so a zoomed-out trail isn't covered by labels.
@@ -128,7 +144,7 @@ class LiveFeedTest {
     @Test fun problemPointsStayAtLeastAsLongAsTheTrail() {
         var t = 1_000_000L
         val out = mutableListOf<String>()
-        val week = LiveFeed(30_000, "Drive Test", { out += it; true }, { t }, "d2", keepMs = 7 * 24 * 60 * 60_000L)
+        val week = LiveFeed(250.0, "Drive Test", { out += it; true }, { t }, "d2", keepMs = 7 * 24 * 60 * 60_000L)
         week.offer(listOf(cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX)), 44.5, -123.0, 4.0)
         val p = out.single { attr(it, "problem") != null }
         assertEquals(CotPoint.iso(1_000_000L + 7 * 24 * 60 * 60_000L), attr(p, "stale"))

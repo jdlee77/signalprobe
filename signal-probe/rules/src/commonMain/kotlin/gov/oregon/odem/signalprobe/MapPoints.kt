@@ -310,7 +310,7 @@ object MapPoints {
 
     private fun v(x: Int?) = x?.toString() ?: "--"
 
-    internal fun metersBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    fun metersBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6_371_000.0
         val toRad = PI / 180
         val dLat = (lat2 - lat1) * toRad

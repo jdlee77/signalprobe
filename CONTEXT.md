@@ -9,7 +9,7 @@ One collection run, from pressing Start to pressing Stop. Records who drove and 
 _Not:_ "session", "trip", "run".
 
 **Collection Profile**
-An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Feed interval, the Drive Test channel and mission to share coverage in, the Drive Intake to send raw Drives to, and the Test Server for Speed Tests. Each organization's setup is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
+An organization's settings for collecting, made by its admin and imported onto each phone like any TAK data package: which Agencies to offer, the Live Spacing, the Drive Test channel and mission to share coverage in, the Drive Intake to send raw Drives to, and the Test Server for Speed Tests. Each organization's setup is one Collection Profile among many. With none loaded, Signal Probe records and shows coverage on the phone only.
 
 **Agency**
 The organization a Drive was collected for (an emergency management office, a county sheriff, a fire district, ...), picked at Start from the Collection Profile's list or typed if missing. Kept on the Drive only; never on anything shared. Lets a drive test lead find or exclude one agency's Drives.
@@ -100,10 +100,14 @@ The TAK server group, named in the Collection Profile, that everyone collecting 
 _Not:_ the place raw Drives go (see Drive Library).
 
 **Live Feed**
-Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker moving ahead of its Trail Points, with Problem Points where it had trouble. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, Trail Points after the time the driver chose, and Problem Points and Catch-up Updates after 12 hours or the trail's time if longer; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
+Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker moving ahead of its Trail Points, with Problem Points where it had trouble. The driver sets the Live Spacing at Start. Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, Trail Points after the time the driver chose, and Problem Points and Catch-up Updates after 12 hours or the trail's time if longer; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
+
+**Live Spacing**
+How far the vehicle drives between a Radio's Trail Points: Off, 100 m, 250 m (default), 500 m or 1 km. Distance, not time, so a stopped or slow vehicle doesn't pile Trail Points on one spot. While parked, the Live Marker is still refreshed every 5 minutes so it doesn't fade.
+_Avoid_: Live Feed interval (the earlier, time-based setting)
 
 **Live Update**
-One summary per Radio for one interval of a Drive: the worst Service Status and typical strength across that interval's Readings, at the vehicle's latest position. A change of Service Status or Link Type (lost service, back in service, onto satellite, roaming) sends a Live Update at once, without waiting for the interval.
+One summary per Radio for one stretch of a Drive (one Live Spacing): the worst Service Status and typical strength across that stretch's Readings, at the vehicle's latest position. A change of Service Status or Link Type (lost service, back in service, onto satellite, roaming) sends a Live Update at once, without waiting for the distance; it leaves a Trail Point only if the vehicle has moved since the last one.
 _Not:_ a Reading (a Live Update summarizes many Readings).
 
 **Live Marker**

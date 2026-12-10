@@ -42,7 +42,8 @@ class TakMissionTest {
             val (code, answer) = when {
                 path == "/Marti/sync/upload" -> { uploads += body.length; 200 to """{"Hash":"hash${uploads.size}","Name":"x"}""" }
                 method == "DELETE" -> 200 to "{}"
-                method == "GET" -> if (exists) 200 to "{}" else 404 to ""
+                path == "/Marti/api/groups/all" -> 200 to """{"data":[{"name":"Red","direction":"IN"},{"name":"Red","direction":"OUT"},{"name":"Blue","direction":"OUT"}]}"""
+                method == "GET" -> if (exists) 200 to """{"data":[{"name":"Drive Test","groups":["Blue"]}]}""" else 404 to ""
                 path.endsWith("/subscription") -> subCode to """{"data":{"token":"tok123"}}"""
                 path.endsWith("/contents") -> contentsCode to "{}"
                 else -> { exists = true; 201 to "{}" }
@@ -85,6 +86,30 @@ class TakMissionTest {
             // Later points only add.
             m.add(listOf("signalprobe-test-2"))
             assertEquals(5, svc.calls.size)
+        }
+    }
+
+    @Test fun aNewMissionIsMadeInTheChosenChannel() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            assertEquals(listOf("Blue", "Red"), TakMission(dir, c, "Drive Test").accountChannels())
+            assertNull(TakMission(dir, c, "Drive Test").currentChannels())
+            val m = TakMission(dir, c.copy(channel = "Red Team"), "Drive Test", clientUid = "signalprobe-abc")
+            m.join()
+            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive%20Test?") && it.substringBefore(" | ").endsWith("&group=Red%20Team") })
+            assertEquals(listOf("Red Team"), m.channels)
+        }
+    }
+
+    @Test fun anExistingMissionsChannelIsRead() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs, exists = true).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            assertEquals(listOf("Blue"), TakMission(dir, c, "Drive Test").currentChannels())
+            val m = TakMission(dir, c.copy(channel = "Red"), "Drive Test")
+            m.join()
+            assertEquals(listOf("Blue"), m.channels)   // already made: joined where it is, not moved
         }
     }
 

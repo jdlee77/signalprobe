@@ -164,6 +164,31 @@ class MainActivity : Activity() {
         if (!ProbeState.running) Thread { DriveSync.sendPending(applicationContext) }.start()
         // A newer test build on the Releases page is offered once a day at most, never during a drive.
         if (!ProbeState.running && System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0) > Updates.AUTO_CHECK_MS) checkForUpdate(quiet = true)
+        UpdateInstaller.lastFailure?.let { msg ->
+            UpdateInstaller.lastFailure = null
+            if (UpdateInstaller.blockedByAutoBlocker(msg)) {
+                AlertDialog.Builder(this)
+                    .setView(ScrollView(this).apply { addView(redWarning("Auto Blocker stopped the update", autoBlockerSteps + "\n\n($msg)")) })
+                    .setPositiveButton("Open Settings") { _, _ -> openSecuritySettings() }
+                    .setNegativeButton("Close", null).show()
+                return@let
+            }
+            AlertDialog.Builder(this).setTitle("Update not installed")
+                .setMessage("$msg\n\nYou can install it yourself instead: open the Releases page, download the .apk under the newest " +
+                    "release, and open it. Your drives and settings stay.")
+                .setPositiveButton("Open Releases page") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.RELEASES_PAGE))) }
+                .setNegativeButton("Close", null).show()
+        }
+        // First open after an in-app update: remind to turn Auto Blocker back on.
+        prefs.getString(UPDATE_FROM, null)?.let { from ->
+            if (from != versionName) {
+                prefs.edit().remove(UPDATE_FROM).apply()
+                AlertDialog.Builder(this).setTitle("Updated to Signal Probe $versionName")
+                    .setMessage("If you turned off Auto Blocker for the update, turn it back on now: Settings → Security and privacy → Auto Blocker → On.")
+                    .setPositiveButton("Open Settings") { _, _ -> openSecuritySettings() }
+                    .setNegativeButton("Done", null).show()
+            }
+        }
         applyKeepScreenOn()
         shownRunning = null
         ui.post(refresh)
@@ -339,11 +364,11 @@ class MainActivity : Activity() {
         }
         val carrierRows = carrierPickers()
         val tak = TakSetup.load(takDir)?.takeIf { it.ready }
-        val choices = LiveFeed.INTERVALS_S
+        val choices = LiveFeed.SPACINGS_M
         val liveGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
-            choices.forEachIndexed { i, s -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = LiveFeed.intervalLabel(s) }) }
-            val saved = if (tak == null) 0 else prefs.getInt("liveInterval", 30)
+            choices.forEachIndexed { i, s -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = LiveFeed.spacingLabel(s) }) }
+            val saved = if (tak == null) 0 else prefs.getInt("liveSpacingM", LiveFeed.DEFAULT_SPACING_M)
             check(choices.indexOf(saved).coerceAtLeast(0) + 1)
             isEnabled = tak != null
             for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
@@ -359,8 +384,10 @@ class MainActivity : Activity() {
         val liveHint = TextView(this).apply {
             textSize = 13f; alpha = 0.7f
             text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
-                else "Each SIM is one moving dot with a trail of coverage dots behind it; places where service dropped stay at least 12 hours. " +
-                    "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync. " +
+                else "Each SIM is one moving dot that leaves a coverage dot every time you drive the distance above, so dots " +
+                    "never pile up while you're stopped. Places where service dropped stay at least 12 hours. " +
+                    "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync" +
+                    (tak.channel?.let { " (channel $it)" } ?: "") + ". " +
                     "Everyone in the mission can see it. Name the route, not people."
         }
         // Speed tests (docs/adr/0009): off until turned on here, with a warning and a Data Budget.
@@ -405,7 +432,7 @@ class MainActivity : Activity() {
                     text = "Used to name the SIM on every map. Dot colors show coverage, not the carrier."
                 }, spaced(4))
             }
-            addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
+            addView(sectionLabel("LIVE FEED TO TAK: A DOT EVERY"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(keepLabel, spaced(10))
             addView(keepGroup, spaced(4))
@@ -436,7 +463,7 @@ class MainActivity : Activity() {
             pendingSpeedMb = if (server != null && speedSwitch.isChecked) budgetMb else 0
             prefs.edit().putString("placement", picked.label).apply {
                 carrierRows.forEach { CarrierChoice.save(this, it.subId, it.chosen()) }
-                if (tak != null) putInt("liveInterval", pendingLive).putInt("liveKeepMin", pendingKeepMin)
+                if (tak != null) putInt("liveSpacingM", pendingLive).putInt("liveKeepMin", pendingKeepMin)
                 if (server != null) putBoolean("speedOn", speedSwitch.isChecked).putInt("speedBudgetMb", budgetMb)
             }.apply()
             dialog.dismiss()
@@ -646,18 +673,30 @@ class MainActivity : Activity() {
             text = when {
                 c == null -> "Not set up.\n\nScan the TAK QR code your TAK admin gave you, or import the connection package they sent (a .zip). Drivers don't need ATAK."
                 !c.ready -> "Server: ${c.description} (${c.host})\n\nThis package needs the phone's TAK username and password once, to get its certificate."
-                else -> "Server: ${c.description} (${c.host}:${c.port})\n" +
-                    "Account: ${c.account ?: "from the package"}\nMission: ${c.mission}\n\n" +
-                    "Tap Send test point to check that this phone can reach the mission."
+                else -> "Server: ${c.description} (${c.host}:${c.port})\nAccount: ${c.account ?: "from the package"}\n\n" +
+                    "Choose the Data Sync mission and the channel it's in, then tap Test connection and send test point. " +
+                    "The headings turn green once a test point has reached that mission and channel."
             }
         }
         val mission = EditText(this).apply {
             setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
-            isEnabled = c != null
         }
-        val everyone = android.widget.CheckBox(this).apply {
-            text = "Send the test point to everyone on the server, not only the mission"
+        // Channel picker: the account's TAK channels, read from the server. The first entry leaves it to the server.
+        val anyChannel = "All of this account's channels"
+        val channelNames = mutableListOf(anyChannel)
+        val channel = Spinner(this).apply { isEnabled = false; minimumHeight = dp(48) }
+        // A bordered box around the list, so it reads as something to tap (the bare list was hard to see).
+        val channelBox = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat(); setStroke(dp(2), Color.parseColor("#808080")); setColor(Color.TRANSPARENT)
+            }
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            addView(channel, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
         }
+        val missionLabel = sectionLabel("DATA SYNC MISSION")
+        val channelLabel = sectionLabel("CHANNEL")
+        val channelNote = TextView(this).apply { textSize = 13f; alpha = 0.75f; text = "Reading the channels from the server…" }
+        fun pickedChannel(): String? = channelNames.getOrNull(channel.selectedItemPosition)?.takeIf { it != anyChannel }
         lateinit var d: AlertDialog
         val scan = Button(this).apply {
             text = if (c == null) "Scan QR code" else "Scan a new QR code"
@@ -667,43 +706,99 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(scan)
             addView(info, spaced(12))
-            if (c != null) { addView(sectionLabel("MISSION NAME"), spaced(16)); addView(mission, spaced(4)) }
-            if (c != null && c.ready) addView(everyone, spaced(12))
+            if (c != null && c.ready) {
+                addView(missionLabel, spaced(16)); addView(mission, spaced(4))
+                addView(channelLabel, spaced(16)); addView(channelBox, spaced(6)); addView(channelNote, spaced(4))
+            }
         }
         d = AlertDialog.Builder(this)
             .setTitle("Connect to TAK")
-            .setView(padded(body))
-            .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Send test point", null)
-            .setNeutralButton(if (c == null) "Close" else "Import new package", null)
+            .setView(ScrollView(this).apply { addView(padded(body)) })
+            .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Test connection and send test point", null)
+            .setNeutralButton("Close", null)
             .setNegativeButton(if (c == null) null else "Remove", null)
             .create()
-        fun saveMission(): TakConfig? = c?.let { old ->
+        if (c != null && c.ready) Thread {
+            val m = TakMission(takDir, c, c.mission)
+            val result = runCatching { m.accountChannels() to m.currentChannels() }
+            ui.post {
+                result.onSuccess { (mine, inMission) ->
+                    channelNames += mine
+                    c.channel?.let { if (it !in channelNames) channelNames += it }
+                    channel.adapter = channelAdapter(channelNames)
+                    channel.setSelection(c.channel?.let { channelNames.indexOf(it) }?.coerceAtLeast(0) ?: 0)
+                    channel.isEnabled = true
+                    channelNote.text = when {
+                        inMission == null -> "There is no ${c.mission} mission yet. The first test point or drive makes it in the channel picked here."
+                        inMission.isEmpty() -> "The ${c.mission} mission is on the server (it didn't say which channel)."
+                        else -> "The ${c.mission} mission is in channel ${inMission.joinToString(", ")}. Only ATAK users in that channel see it in Data Sync. " +
+                            "Picking another channel here won't move it; only its owner or a TAK admin can, or use a new mission name."
+                    }
+                }.onFailure { e ->
+                    c.channel?.let { channelNames += it }
+                    channel.adapter = channelAdapter(channelNames)
+                    channel.setSelection(channelNames.size - 1)
+                    channelNote.text = "Couldn't read the channels: ${(e as? TakSetupException)?.message ?: e.javaClass.simpleName}"
+                }
+            }
+        }.start()
+        fun save(): TakConfig? = c?.let { old ->
             val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
-            old.copy(mission = m).also { if (m != old.mission) TakSetup.save(takDir, it) }
+            val ch = if (channel.isEnabled || channel.adapter != null) pickedChannel() else old.channel
+            old.copy(mission = m, channel = ch).also { if (it != old) TakSetup.save(takDir, it) }
+        }
+        // Red until a test point has reached this mission and channel; green once it has (and back to red if either changes).
+        fun paintStatus() {
+            if (c == null || !c.ready) return
+            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val ch = if (channel.adapter != null) pickedChannel() else c.channel
+            val ok = prefs.getString(TAK_VERIFIED, null) == takVerifiedKey(c, m, ch)
+            for ((label, name) in listOf(missionLabel to "DATA SYNC MISSION", channelLabel to "CHANNEL")) {
+                label.text = name + if (ok) "  ✓ CONNECTED" else "  · NOT CONNECTED YET"
+                label.setTextColor(Color.parseColor(if (ok) "#2E7D32" else "#D32F2F"))
+                label.alpha = 1f
+            }
+        }
+        paintStatus()
+        mission.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = paintStatus()
+        })
+        channel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) = paintStatus()
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         d.setOnShowListener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val cfg = saveMission()
+                val cfg = save()
                 d.dismiss()
                 when {
                     cfg == null -> pickPackage()
                     !cfg.ready -> askEnrollment(cfg)
-                    else -> sendTestPoint(cfg, toEveryone = everyone.isChecked)
+                    else -> sendTestPoint(cfg)
                 }
-            }
-            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                saveMission(); d.dismiss(); if (c != null) pickPackage()
             }
             d.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
                 d.dismiss()
                 AlertDialog.Builder(this).setTitle("Remove the TAK setup?")
-                    .setMessage("This phone stops sending live coverage until a package is imported again.")
+                    .setMessage("This phone stops sending live coverage until TAK is set up again.")
                     .setPositiveButton("Remove") { _, _ -> TakSetup.remove(takDir); toast("TAK setup removed.") }
                     .setNegativeButton("Cancel", null).show()
             }
         }
         d.show()
     }
+
+    /** Larger, easier-to-read text for the channel list, closed and open. */
+    private fun channelAdapter(names: List<String>) =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup) =
+                (super.getView(position, convertView, parent) as TextView).apply { textSize = 17f; setPadding(dp(8), dp(10), dp(8), dp(10)) }
+        }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+    /** Which server, mission and channel the last successful test point reached. */
+    private fun takVerifiedKey(c: TakConfig, mission: String, channel: String?) = "${c.host}:${c.port}|$mission|${channel ?: ""}"
 
     private fun pickPackage() {
         if (ProbeState.running) { toast("Stop recording before changing the TAK setup."); return }
@@ -849,7 +944,7 @@ class MainActivity : Activity() {
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun sendTestPoint(c: TakConfig, toEveryone: Boolean) {
+    private fun sendTestPoint(c: TakConfig) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2); toast("Allow location, then try again."); return
         }
@@ -858,25 +953,35 @@ class MainActivity : Activity() {
             ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
             ?: run { toast("No location yet. Go outside or start a recording for a minute, then try again."); return }
         val ageMin = ((System.currentTimeMillis() - loc.time) / 60_000).coerceAtLeast(0)
-        val mission = if (toEveryone) null else c.mission
-        background("Sending a test point and watching the connection…", {
+        val mission = c.mission
+        background("Saved. Sending a test point and watching the connection…", {
             val link = TakLink(takDir, c)
             val point = LiveFeed.testPoint(mission, loc.latitude, loc.longitude)
             // Join first, so the server delivers the point to the mission's devices as it arrives.
-            val m = mission?.let { TakMission(takDir, c, it) }
-            val joinError = m?.let { try { it.join(); null } catch (e: TakSetupException) { e.message } }
+            val m = TakMission(takDir, c, mission)
+            val joinError = try { m.join(); null } catch (e: TakSetupException) { e.message }
             val check = link.check(point.xml())
             if (!check.sent) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
-            val joined = if (m != null && check.stayedOpen) {
-                if (joinError != null) TestPointReport.Mission(m.created, joinError)
-                else try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null) }
-                catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message) }
+            val joined = if (check.stayedOpen) {
+                if (joinError != null) TestPointReport.Mission(m.created, joinError, m.channels)
+                else try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null, m.channels) }
+                catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message, m.channels) }
             } else null
             check to joined
         }) { (check, joined) ->
-            AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
-                .setMessage(TestPointReport.text(check, mission, ageMin, joined))
-                .setPositiveButton("OK", null).show()
+            val details = TestPointReport.text(check, mission, ageMin, joined)
+            if (TestPointReport.success(check, joined)) {
+                prefs.edit().putString(TAK_VERIFIED, takVerifiedKey(c, c.mission, c.channel)).apply()
+                // Everything worked: the server took the point and it's in the mission.
+                val where = "Test point added to the $mission mission" +
+                    (joined?.channels?.takeIf { it.isNotEmpty() }?.let { " in channel ${it.joinToString(", ")}" } ?: "") + "."
+                AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(Celebration.view(this@MainActivity, where, details)) })
+                    .setPositiveButton("OK", null).show()
+            } else {
+                AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
+                    .setMessage(details)
+                    .setPositiveButton("OK", null).show()
+            }
         }
     }
 
@@ -1060,8 +1165,51 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Signal Probe ${r.version} is available")
             .setMessage("You have $current. Download: %.1f MB.\n\n$notes".format(r.sizeBytes / 1_048_576.0))
-            .setPositiveButton("Update") { _, _ -> downloadUpdate(r) }
+            .setPositiveButton("Update") { _, _ -> warnAutoBlocker { downloadUpdate(r) } }
             .setNegativeButton("Not now") { _, _ -> prefs.edit().putString("updateDeclined", r.version).apply() }
+            .show()
+    }
+
+    /** The steps to turn Samsung's Auto Blocker off, which otherwise refuses an app updating itself. */
+    private val autoBlockerSteps =
+        "1. Tap Open Settings below (or open the Settings app).\n" +
+        "2. Tap Security and privacy.\n" +
+        "3. Tap Auto Blocker and turn it Off.\n" +
+        "4. Come back to Signal Probe and tap Update.\n\n" +
+        "After the update, turn Auto Blocker back on the same way. Phones that aren't Samsung don't have Auto Blocker: just tap Update."
+
+    /** Opens Settings at Security and privacy (Samsung), where Auto Blocker is; plain Settings if that page isn't there. */
+    private fun openSecuritySettings() {
+        try { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+        catch (_: ActivityNotFoundException) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+    }
+
+    /** A red warning box with a heading and steps, for a dialog. */
+    private fun redWarning(heading: String, steps: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(16), dp(20), dp(4))
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#C62828")); cornerRadius = dp(14).toFloat() }
+            addView(TextView(this@MainActivity).apply {
+                text = "⚠  $heading"; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Samsung's Auto Blocker stops apps from updating themselves. The update fails with \"blocked by unknown source\" while it's on."
+                textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(6), 0, 0)
+            })
+        })
+        addView(TextView(this@MainActivity).apply { text = steps; textSize = 15f; setLineSpacing(0f, 1.15f); setPadding(0, dp(14), 0, 0) })
+    }
+
+    /** Before every in-app update: the red Auto Blocker warning. [go] runs when the person says it's off. */
+    private fun warnAutoBlocker(go: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(redWarning("Turn off Auto Blocker first", autoBlockerSteps)) })
+            .setPositiveButton("It's off, update") { _, _ -> go() }
+            .setNeutralButton("Open Settings") { _, _ -> openSecuritySettings() }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -1087,7 +1235,7 @@ class MainActivity : Activity() {
             ui.post {
                 wait.dismiss()
                 result.onSuccess { apk ->
-                    try { UpdateInstaller.install(this, apk) }
+                    try { prefs.edit().putString(UPDATE_FROM, versionName).apply(); UpdateInstaller.install(this, apk) }
                     catch (e: Exception) { AlertDialog.Builder(this).setTitle("Update").setMessage("Android could not start the install: ${e.javaClass.simpleName}").setPositiveButton("OK", null).show() }
                 }.onFailure { e ->
                     AlertDialog.Builder(this).setTitle("Update not installed").setMessage(e.message ?: "Something went wrong.")
@@ -1104,7 +1252,7 @@ class MainActivity : Activity() {
         val c = TakSetup.load(takDir)?.takeIf { it.ready } ?: run { toast("Set up TAK first (TAK button at the top)."); return }
         background("Sending the whole drive to the ${c.mission} mission…", { DriveSync.send(applicationContext, dir, c) }) { r ->
             AlertDialog.Builder(this).setTitle("Drive sent to TAK")
-                .setMessage("\"${r.name}\" is in the ${c.mission} mission" + (if (r.replaced) ", replacing the copy sent before" else "") +
+                .setMessage("\"${r.name}\" is in the ${c.mission} mission" + (c.channel?.let { " (channel $it)" } ?: "") + (if (r.replaced) ", replacing the copy sent before" else "") +
                     ". In ATAK, open Data Sync, then ${c.mission}, and tap the drive to open it. It stays until someone removes it.")
                 .setPositiveButton("OK", null).show()
         }
@@ -1137,6 +1285,10 @@ class MainActivity : Activity() {
         Downloads.save(this, file.name, mime) { out -> file.inputStream().use { it.copyTo(out) } }
 
     companion object {
+        /** Pref: the server, mission and channel the last successful test point reached (see takVerifiedKey). */
+        private const val TAK_VERIFIED = "takVerified"
+        /** Pref: the version an in-app update was started from, until the new version first opens. */
+        private const val UPDATE_FROM = "updateFrom"
         private const val PICK_TAK = 42
         private val GREEN = Color.parseColor("#2E7D32")
         private val RED = Color.parseColor("#C62828")

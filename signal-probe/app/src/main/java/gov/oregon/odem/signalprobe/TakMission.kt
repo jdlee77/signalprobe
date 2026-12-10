@@ -20,6 +20,10 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
         private set
     private var joined = false
     private var token: String? = null
+
+    /** The TAK channels (server groups) the mission is in, as the server reported when joining. */
+    var channels: List<String> = emptyList()
+        private set
     private val path = "/Marti/api/missions/" + enc(name)
 
     /** Joins the mission, creating it first if the server has none by this name. */
@@ -27,11 +31,15 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
         if (joined) return
         val get = call("GET", path)
         when (get.code) {
-            200 -> Unit
+            200 -> channels = groupsIn(get.body)
             404 -> {
-                val put = call("PUT", "$path?creatorUid=${enc(clientUid)}&tool=public&description=${enc("Signal Probe drive tests")}")
-                if (put.code !in 200..201) throw refused(put.code, "create the $name mission")
+                // Made in the chosen channel, so the people in it see the mission; without one, the account's own channels.
+                val group = config.channel?.let { "&group=${enc(it)}" } ?: ""
+                val put = call("PUT", "$path?creatorUid=${enc(clientUid)}&tool=public&description=${enc("Signal Probe drive tests")}$group")
+                if (put.code !in 200..201) throw refused(put.code, "create the $name mission" +
+                    (config.channel?.let { " in channel $it" } ?: ""))
                 created = true
+                channels = groupsIn(put.body).ifEmpty { listOfNotNull(config.channel) }
             }
             else -> throw refused(get.code, "open the $name mission")
         }
@@ -75,6 +83,34 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
         if (put.code == 401 || put.code == 403) joined = false
         if (put.code !in 200..201) throw refused(put.code, what, readOnly = true)
     }
+
+    /**
+     * The mission's channels, or null if the server has no mission by this name that this account can see.
+     * Does not join or create it.
+     */
+    fun currentChannels(): List<String>? {
+        val get = call("GET", path)
+        return when (get.code) {
+            200 -> groupsIn(get.body)
+            404 -> null
+            else -> throw refused(get.code, "open the $name mission")
+        }
+    }
+
+    /** The channels this phone's account is in, by name, for the channel picker. */
+    fun accountChannels(): List<String> {
+        val get = call("GET", "/Marti/api/groups/all?useCache=true")
+        if (get.code !in 200..299) throw refused(get.code, "list its channels")
+        val data = try { JSONObject(get.body).optJSONArray("data") } catch (_: Exception) { null } ?: return emptyList()
+        return (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+            .distinct().sorted()
+    }
+
+    private fun groupsIn(body: String): List<String> = try {
+        val m = JSONObject(body).optJSONArray("data")?.optJSONObject(0)
+        val g = m?.optJSONArray("groups")
+        if (g == null) emptyList() else (0 until g.length()).mapNotNull { g.optString(it).takeIf { s -> s.isNotBlank() } }
+    } catch (_: Exception) { emptyList() }
 
     private class Answer(val code: Int, val body: String)
 
