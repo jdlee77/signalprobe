@@ -657,7 +657,8 @@ class MainActivity : Activity() {
                 c == null -> "Not set up.\n\nScan the TAK QR code your TAK admin gave you, or import the connection package they sent (a .zip). Drivers don't need ATAK."
                 !c.ready -> "Server: ${c.description} (${c.host})\n\nThis package needs the phone's TAK username and password once, to get its certificate."
                 else -> "Server: ${c.description} (${c.host}:${c.port})\nAccount: ${c.account ?: "from the package"}\n\n" +
-                    "Choose the Data Sync mission and the channel it's in, then tap Save and send test point."
+                    "Choose the Data Sync mission and the channel it's in, then tap Test connection and send test point. " +
+                    "The headings turn green once a test point has reached that mission and channel."
             }
         }
         val mission = EditText(this).apply {
@@ -666,7 +667,17 @@ class MainActivity : Activity() {
         // Channel picker: the account's TAK channels, read from the server. The first entry leaves it to the server.
         val anyChannel = "All of this account's channels"
         val channelNames = mutableListOf(anyChannel)
-        val channel = Spinner(this).apply { isEnabled = false }
+        val channel = Spinner(this).apply { isEnabled = false; minimumHeight = dp(48) }
+        // A bordered box around the list, so it reads as something to tap (the bare list was hard to see).
+        val channelBox = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat(); setStroke(dp(2), Color.parseColor("#808080")); setColor(Color.TRANSPARENT)
+            }
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            addView(channel, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val missionLabel = sectionLabel("DATA SYNC MISSION")
+        val channelLabel = sectionLabel("CHANNEL")
         val channelNote = TextView(this).apply { textSize = 13f; alpha = 0.75f; text = "Reading the channels from the server…" }
         fun pickedChannel(): String? = channelNames.getOrNull(channel.selectedItemPosition)?.takeIf { it != anyChannel }
         lateinit var d: AlertDialog
@@ -679,14 +690,14 @@ class MainActivity : Activity() {
             addView(scan)
             addView(info, spaced(12))
             if (c != null && c.ready) {
-                addView(sectionLabel("DATA SYNC MISSION"), spaced(16)); addView(mission, spaced(4))
-                addView(sectionLabel("CHANNEL"), spaced(16)); addView(channel, spaced(4)); addView(channelNote, spaced(4))
+                addView(missionLabel, spaced(16)); addView(mission, spaced(4))
+                addView(channelLabel, spaced(16)); addView(channelBox, spaced(6)); addView(channelNote, spaced(4))
             }
         }
         d = AlertDialog.Builder(this)
             .setTitle("Connect to TAK")
             .setView(ScrollView(this).apply { addView(padded(body)) })
-            .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Save and send test point", null)
+            .setPositiveButton(if (c == null) "Import package" else if (!c.ready) "Sign in" else "Test connection and send test point", null)
             .setNeutralButton("Close", null)
             .setNegativeButton(if (c == null) null else "Remove", null)
             .create()
@@ -697,7 +708,7 @@ class MainActivity : Activity() {
                 result.onSuccess { (mine, inMission) ->
                     channelNames += mine
                     c.channel?.let { if (it !in channelNames) channelNames += it }
-                    channel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, channelNames)
+                    channel.adapter = channelAdapter(channelNames)
                     channel.setSelection(c.channel?.let { channelNames.indexOf(it) }?.coerceAtLeast(0) ?: 0)
                     channel.isEnabled = true
                     channelNote.text = when {
@@ -708,7 +719,7 @@ class MainActivity : Activity() {
                     }
                 }.onFailure { e ->
                     c.channel?.let { channelNames += it }
-                    channel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, channelNames)
+                    channel.adapter = channelAdapter(channelNames)
                     channel.setSelection(channelNames.size - 1)
                     channelNote.text = "Couldn't read the channels: ${(e as? TakSetupException)?.message ?: e.javaClass.simpleName}"
                 }
@@ -718,6 +729,28 @@ class MainActivity : Activity() {
             val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
             val ch = if (channel.isEnabled || channel.adapter != null) pickedChannel() else old.channel
             old.copy(mission = m, channel = ch).also { if (it != old) TakSetup.save(takDir, it) }
+        }
+        // Red until a test point has reached this mission and channel; green once it has (and back to red if either changes).
+        fun paintStatus() {
+            if (c == null || !c.ready) return
+            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val ch = if (channel.adapter != null) pickedChannel() else c.channel
+            val ok = prefs.getString(TAK_VERIFIED, null) == takVerifiedKey(c, m, ch)
+            for ((label, name) in listOf(missionLabel to "DATA SYNC MISSION", channelLabel to "CHANNEL")) {
+                label.text = name + if (ok) "  ✓ CONNECTED" else "  · NOT CONNECTED YET"
+                label.setTextColor(Color.parseColor(if (ok) "#2E7D32" else "#D32F2F"))
+                label.alpha = 1f
+            }
+        }
+        paintStatus()
+        mission.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = paintStatus()
+        })
+        channel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) = paintStatus()
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         d.setOnShowListener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -739,6 +772,16 @@ class MainActivity : Activity() {
         }
         d.show()
     }
+
+    /** Larger, easier-to-read text for the channel list, closed and open. */
+    private fun channelAdapter(names: List<String>) =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup) =
+                (super.getView(position, convertView, parent) as TextView).apply { textSize = 17f; setPadding(dp(8), dp(10), dp(8), dp(10)) }
+        }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+    /** Which server, mission and channel the last successful test point reached. */
+    private fun takVerifiedKey(c: TakConfig, mission: String, channel: String?) = "${c.host}:${c.port}|$mission|${channel ?: ""}"
 
     private fun pickPackage() {
         if (ProbeState.running) { toast("Stop recording before changing the TAK setup."); return }
@@ -911,6 +954,7 @@ class MainActivity : Activity() {
         }) { (check, joined) ->
             val details = TestPointReport.text(check, mission, ageMin, joined)
             if (TestPointReport.success(check, joined)) {
+                prefs.edit().putString(TAK_VERIFIED, takVerifiedKey(c, c.mission, c.channel)).apply()
                 // Everything worked: the server took the point and it's in the mission.
                 val where = "Test point added to the $mission mission" +
                     (joined?.channels?.takeIf { it.isNotEmpty() }?.let { " in channel ${it.joinToString(", ")}" } ?: "") + "."
@@ -1181,6 +1225,8 @@ class MainActivity : Activity() {
         Downloads.save(this, file.name, mime) { out -> file.inputStream().use { it.copyTo(out) } }
 
     companion object {
+        /** Pref: the server, mission and channel the last successful test point reached (see takVerifiedKey). */
+        private const val TAK_VERIFIED = "takVerified"
         private const val PICK_TAK = 42
         private val GREEN = Color.parseColor("#2E7D32")
         private val RED = Color.parseColor("#C62828")
