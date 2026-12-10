@@ -13,8 +13,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.19.2"
+        versionCode = 33
+        versionName = "0.19.3"
     }
 
     // Published builds are signed with the project's permanent key, so every release can update the

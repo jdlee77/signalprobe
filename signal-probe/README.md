@@ -28,7 +28,15 @@ From 0.17.1 every release is signed with the project's permanent key (see Build 
 
 Once a day when the app opens (never during a drive), Signal Probe checks this project's [Releases page](https://github.com/jdlee77/signalprobe/releases) for a newer app release (tags `app-<version>`, with the APK attached; ATAK plugin releases and drafts are skipped). **About → Check for updates** checks right away. When there is one, it shows the version, the download size and the release notes, with **Update** and **Not now** (the daily check then stays quiet about that version).
 
-**Update** downloads the APK and checks it before installing: it must be Signal Probe, newer than this copy, and signed with the same key. The first time, Android asks you to let Signal Probe install apps ("Allow from this source"). Android then asks you to confirm the update, and the app restarts as the new version; drives, settings and the TAK setup are kept. An APK signed with a different key can't update this copy: the app says so, and the way forward is to export drives, uninstall, and install from the Releases page.
+**Before updating on a Samsung phone, turn off Auto Blocker.** It stops apps from updating themselves, and the update fails with "Self update is blocked by unknown source package". When you tap **Update**, a red box reminds you (0.19.3):
+
+1. Tap **Open Settings** (it opens Security and privacy), or open the Settings app.
+2. Tap **Security and privacy**, then **Auto Blocker**, and turn it **Off**.
+3. Come back to Signal Probe and tap **It's off, update**.
+4. Android asks you to confirm. The first time, it also asks you to let Signal Probe install apps ("Allow from this source"). The app then restarts as the new version; drives, settings and the TAK setup are kept.
+5. **Turn Auto Blocker back on** the same way. The app reminds you the first time the new version opens.
+
+Phones that aren't Samsung have no Auto Blocker: just tap **It's off, update**. If Auto Blocker was still on, the app says so in red with the same steps. Before installing, the app checks the download is Signal Probe, newer than this copy, and signed with the same key. An APK signed with a different key can't update this copy: the app says so, and the way forward is to export drives, uninstall, and install from the Releases page.
 
 To publish an update: create a release tagged `app-<version>` (for example `app-0.17.0`) and attach the APK. Pre-release counts; draft doesn't.
 

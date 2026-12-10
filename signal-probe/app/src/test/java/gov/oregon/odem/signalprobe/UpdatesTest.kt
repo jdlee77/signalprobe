@@ -47,4 +47,9 @@ class UpdatesTest {
         assertNull(Updates.newest("[" + release("app-0.18.0", null) + "]", "0.15.1"))
         assertNull(Updates.newest("[]", "0.15.1"))
     }
+
+    @Test fun recognizesSamsungAutoBlockerRefusals() {
+        assertTrue(UpdateInstaller.blockedByAutoBlocker("The update was cancelled (Android says: INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package, code 3)."))
+        assertFalse(UpdateInstaller.blockedByAutoBlocker("The update was cancelled (Android says: no reason given, code 3)."))
+    }
 }

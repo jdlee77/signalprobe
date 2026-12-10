@@ -23,6 +23,10 @@ object UpdateInstaller {
      */
     @Volatile var lastFailure: String? = null
 
+    /** True when Android's message says Samsung's Auto Blocker refused the update ("Self update is blocked by unknown source package"). */
+    fun blockedByAutoBlocker(message: String): Boolean =
+        message.contains("unknown source", ignoreCase = true) || message.contains("self update is blocked", ignoreCase = true)
+
     /** Why a downloaded file can't update this app, in plain words, or null when it can. */
     fun problem(ctx: Context, apk: File): String? {
         val pm = ctx.packageManager

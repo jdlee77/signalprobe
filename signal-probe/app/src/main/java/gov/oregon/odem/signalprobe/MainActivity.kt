@@ -166,11 +166,28 @@ class MainActivity : Activity() {
         if (!ProbeState.running && System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0) > Updates.AUTO_CHECK_MS) checkForUpdate(quiet = true)
         UpdateInstaller.lastFailure?.let { msg ->
             UpdateInstaller.lastFailure = null
+            if (UpdateInstaller.blockedByAutoBlocker(msg)) {
+                AlertDialog.Builder(this)
+                    .setView(ScrollView(this).apply { addView(redWarning("Auto Blocker stopped the update", autoBlockerSteps + "\n\n($msg)")) })
+                    .setPositiveButton("Open Settings") { _, _ -> openSecuritySettings() }
+                    .setNegativeButton("Close", null).show()
+                return@let
+            }
             AlertDialog.Builder(this).setTitle("Update not installed")
                 .setMessage("$msg\n\nYou can install it yourself instead: open the Releases page, download the .apk under the newest " +
                     "release, and open it. Your drives and settings stay.")
                 .setPositiveButton("Open Releases page") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.RELEASES_PAGE))) }
                 .setNegativeButton("Close", null).show()
+        }
+        // First open after an in-app update: remind to turn Auto Blocker back on.
+        prefs.getString(UPDATE_FROM, null)?.let { from ->
+            if (from != versionName) {
+                prefs.edit().remove(UPDATE_FROM).apply()
+                AlertDialog.Builder(this).setTitle("Updated to Signal Probe $versionName")
+                    .setMessage("If you turned off Auto Blocker for the update, turn it back on now: Settings → Security and privacy → Auto Blocker → On.")
+                    .setPositiveButton("Open Settings") { _, _ -> openSecuritySettings() }
+                    .setNegativeButton("Done", null).show()
+            }
         }
         applyKeepScreenOn()
         shownRunning = null
@@ -1148,8 +1165,51 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Signal Probe ${r.version} is available")
             .setMessage("You have $current. Download: %.1f MB.\n\n$notes".format(r.sizeBytes / 1_048_576.0))
-            .setPositiveButton("Update") { _, _ -> downloadUpdate(r) }
+            .setPositiveButton("Update") { _, _ -> warnAutoBlocker { downloadUpdate(r) } }
             .setNegativeButton("Not now") { _, _ -> prefs.edit().putString("updateDeclined", r.version).apply() }
+            .show()
+    }
+
+    /** The steps to turn Samsung's Auto Blocker off, which otherwise refuses an app updating itself. */
+    private val autoBlockerSteps =
+        "1. Tap Open Settings below (or open the Settings app).\n" +
+        "2. Tap Security and privacy.\n" +
+        "3. Tap Auto Blocker and turn it Off.\n" +
+        "4. Come back to Signal Probe and tap Update.\n\n" +
+        "After the update, turn Auto Blocker back on the same way. Phones that aren't Samsung don't have Auto Blocker: just tap Update."
+
+    /** Opens Settings at Security and privacy (Samsung), where Auto Blocker is; plain Settings if that page isn't there. */
+    private fun openSecuritySettings() {
+        try { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+        catch (_: ActivityNotFoundException) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+    }
+
+    /** A red warning box with a heading and steps, for a dialog. */
+    private fun redWarning(heading: String, steps: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(16), dp(20), dp(4))
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#C62828")); cornerRadius = dp(14).toFloat() }
+            addView(TextView(this@MainActivity).apply {
+                text = "⚠  $heading"; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Samsung's Auto Blocker stops apps from updating themselves. The update fails with \"blocked by unknown source\" while it's on."
+                textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(6), 0, 0)
+            })
+        })
+        addView(TextView(this@MainActivity).apply { text = steps; textSize = 15f; setLineSpacing(0f, 1.15f); setPadding(0, dp(14), 0, 0) })
+    }
+
+    /** Before every in-app update: the red Auto Blocker warning. [go] runs when the person says it's off. */
+    private fun warnAutoBlocker(go: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(redWarning("Turn off Auto Blocker first", autoBlockerSteps)) })
+            .setPositiveButton("It's off, update") { _, _ -> go() }
+            .setNeutralButton("Open Settings") { _, _ -> openSecuritySettings() }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -1175,7 +1235,7 @@ class MainActivity : Activity() {
             ui.post {
                 wait.dismiss()
                 result.onSuccess { apk ->
-                    try { UpdateInstaller.install(this, apk) }
+                    try { prefs.edit().putString(UPDATE_FROM, versionName).apply(); UpdateInstaller.install(this, apk) }
                     catch (e: Exception) { AlertDialog.Builder(this).setTitle("Update").setMessage("Android could not start the install: ${e.javaClass.simpleName}").setPositiveButton("OK", null).show() }
                 }.onFailure { e ->
                     AlertDialog.Builder(this).setTitle("Update not installed").setMessage(e.message ?: "Something went wrong.")
@@ -1227,6 +1287,8 @@ class MainActivity : Activity() {
     companion object {
         /** Pref: the server, mission and channel the last successful test point reached (see takVerifiedKey). */
         private const val TAK_VERIFIED = "takVerified"
+        /** Pref: the version an in-app update was started from, until the new version first opens. */
+        private const val UPDATE_FROM = "updateFrom"
         private const val PICK_TAK = 42
         private val GREEN = Color.parseColor("#2E7D32")
         private val RED = Color.parseColor("#C62828")
