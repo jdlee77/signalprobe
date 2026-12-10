@@ -264,9 +264,10 @@ object HexSummary {
 
     /** The color and words for a statistic, as on the reading maps. */
     fun look(value: Int?, link: LinkType): Pair<String, String> = when {
+        value == null && link == LinkType.SATELLITE -> MapStyle.SATELLITE_UNKNOWN_HEX to "No satellite level reported"
         value == null -> Band.GREY.hex to "No signal numbers"
         value == NO_SERVICE -> Band.BLACK.hex to "No service"
-        link == LinkType.SATELLITE -> MapStyle.SATELLITE_HEX to "Satellite level $value of 4 (${Satellite.levelName(value)})"
+        link == LinkType.SATELLITE -> MapStyle.satelliteHex(value) to "Satellite level $value of 4 (${Satellite.levelName(value)})"
         else -> ColorBand.classify(ColorBand.STATE_IN_SERVICE, value, null)!!.band.let { it.hex to "${it.label.substringBefore(" (")}, $value dBm" }
     }
 

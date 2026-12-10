@@ -14,7 +14,8 @@ const HexLayer = L.Renderer.extend({
   options: { padding: 0.5 },
 
   /**
-   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, dashed: bool (dashed outline), title: text,
+   * @param hexes [{ h: hex id, fill: '#hex', hatched: bool, dashed: bool (dashed outline),
+   *   outlined: bool (solid dark outline at every zoom), title: text,
    *   alpha: optional fill opacity, z: drawing order, higher on top (worse coverage) }]
    * @param opts.res H3 resolution of the hexes (10 Road Hex, 11 Town Hex)
    * @param opts.onClick (hex) => void
@@ -168,7 +169,8 @@ const HexLayer = L.Renderer.extend({
       ctx.fill();
       ctx.globalAlpha = 1;
       if (x.hatched) { ctx.fillStyle = this._hatch(); ctx.fill(); }
-      if (outline) { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.7; ctx.stroke(); }
+      if (x.outlined) { ctx.strokeStyle = '#0B1F44'; ctx.lineWidth = outline ? 2 : 1.2; ctx.stroke(); }
+      else if (outline) { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.7; ctx.stroke(); }
       if (x.dashed && outline) {
         ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1.4; ctx.stroke();
         ctx.setLineDash([]);

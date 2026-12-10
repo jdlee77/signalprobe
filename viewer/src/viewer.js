@@ -1201,10 +1201,13 @@
     fitHexes(hexLayer.getBounds());
   }
 
+  const SAT_UNKNOWN = '#00E5FF';  // MapStyle.SATELLITE_UNKNOWN_HEX
   function coverageItems(list, carrier) {
     const median = hexState.stat === 'median';
     return list.filter((x) => lowLook(x.lc)).map((x) => ({
       h: x.h, fill: median ? x.mc : x.wc, ...lowLook(x.lc), z: severity(median ? x.m : x.w),
+      // A satellite hex with no level reported (bright cyan) gets a dark outline so it shows on any map.
+      outlined: (median ? x.mc : x.wc) === SAT_UNKNOWN,
       title: `${carrier ? carrier + ' · ' : ''}${median ? 'Median' : 'Worst 10%'}: ${median ? x.mt : x.wt} · ${x.n} readings, ${x.d} drive${x.d === 1 ? '' : 's'}${x.lc ? ' · Low Confidence' : ''}`,
     }));
   }
@@ -1411,7 +1414,9 @@
       return;
     }
     const rows = hexState.link === 'Satellite'
-      ? [sw('#1A3A8F', 'Connected through satellite (level on click)'), sw('#9E9E9E', 'No satellite level reported')]
+      ? [sw('#1A3A8F', 'Satellite level 4 (great)'), sw('#2F66C3', 'Level 3 (good)'), sw('#5A93DD', 'Level 2 (moderate)'),
+        sw('#93BCEB', 'Level 1 (poor)'), sw('#C9DDF5', 'Level 0 (connected, no signal)'),
+        sw(SAT_UNKNOWN, 'Satellite, no level reported', 'outlined'), sw('#000000', 'No service')]
       : [sw('#00A651', 'Strong (> -90 dBm)'), sw('#FFD600', 'Fair (-90 to -105 dBm)'), sw('#FF8C00', 'Weak (-105 to -115 dBm)'),
         sw('#E00000', 'Degraded (< -115 dBm)'), sw('#000000', 'No service (or emergency only)'), sw('#9E9E9E', 'No signal numbers')];
     box.replaceChildren(el('h3', { text: hexState.stat === 'median' ? 'Median signal' : 'Worst 10% of the time' }), ...rows,

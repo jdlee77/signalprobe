@@ -186,6 +186,7 @@ body.hex-mode #summary, body.hex-mode #second, body.hex-mode .map-key { display:
 .swatch.hatched { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.9) 0 2px, transparent 2px 5px) !important; background-color: #8a93a0 !important; }
 #hexpanel .exports { display: flex; flex-direction: column; gap: 6px; }
 .swatch.dashed { border: 1.5px dashed #222; }
+.swatch.outlined { border: 2px solid #0B1F44; opacity: 1; }
 .swatch.faded { opacity: 0.3; }
 #hexpanel .low-rule { line-height: 2; }
 #hexpanel .low-rule select { width: auto; padding: 2px 4px; }

@@ -50,6 +50,15 @@ data class Symbol(
 
 object MapStyle {
     const val SATELLITE_HEX = "#1A3A8F"
+
+    /**
+     * Satellite hexes (issue #15): light blue for level 0 (connected, no signal) to dark blue for 4,
+     * so the level shows at a glance. A hex with no level reported is bright cyan with a dark outline,
+     * which stands out on both the topo and aerial maps where the old grey disappeared.
+     */
+    val SATELLITE_LEVEL_HEX = listOf("#C9DDF5", "#93BCEB", "#5A93DD", "#2F66C3", SATELLITE_HEX)
+    const val SATELLITE_UNKNOWN_HEX = "#00E5FF"
+    fun satelliteHex(level: Int?): String = Satellite.validLevel(level)?.let { SATELLITE_LEVEL_HEX[it] } ?: SATELLITE_UNKNOWN_HEX
     val EMERGENCY_HEX = Band.PURPLE.hex
     val NO_SERVICE_HEX = Band.BLACK.hex
 
