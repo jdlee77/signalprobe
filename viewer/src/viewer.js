@@ -1414,8 +1414,8 @@
       return;
     }
     const rows = hexState.link === 'Satellite'
-      ? [sw('#1A3A8F', 'Satellite level 4 (great)'), sw('#2F66C3', 'Level 3 (good)'), sw('#5A93DD', 'Level 2 (moderate)'),
-        sw('#93BCEB', 'Level 1 (poor)'), sw('#C9DDF5', 'Level 0 (connected, no signal)'),
+      ? [sw('#1A3A8F', 'Satellite level 4 (great)'), sw('#2A55AE', 'Level 3 (good)'), sw('#3D72C7', 'Level 2 (moderate)'),
+        sw('#5B8DD6', 'Level 1 (poor)'), sw('#7FA8E0', 'Level 0 (connected, no signal)'),
         sw(SAT_UNKNOWN, 'Satellite, no level reported', 'outlined'), sw('#000000', 'No service')]
       : [sw('#00A651', 'Strong (> -90 dBm)'), sw('#FFD600', 'Fair (-90 to -105 dBm)'), sw('#FF8C00', 'Weak (-105 to -115 dBm)'),
         sw('#E00000', 'Degraded (< -115 dBm)'), sw('#000000', 'No service (or emergency only)'), sw('#9E9E9E', 'No signal numbers')];
