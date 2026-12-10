@@ -17,6 +17,8 @@ class LiveFeed(
     private val now: () -> Long = System::currentTimeMillis,
     /** Random per Drive: identifies the Drive's points to the TAK server without naming anyone. */
     private val driveId: String = UUID.randomUUID().toString().take(8),
+    /** How long Trail Points stay on TAK maps, chosen by the driver at Start (Problem Points stay at least 12 hours). */
+    private val keepMs: Long = DEFAULT_KEEP_MIN * 60_000L,
 ) {
     companion object {
         /**
@@ -28,6 +30,17 @@ class LiveFeed(
         const val ENDED_MARKER_LIFE_MS = 60 * 1000L
         /** Problem Points (lost service, emergency only, onto satellite, Catch-up Updates) stay this long. */
         const val PROBLEM_LIFE_MS = 12 * 60 * 60 * 1000L
+        /** How long Trail Points stay, in minutes: the driver's choices at Start. */
+        val KEEP_CHOICES_MIN = listOf(15, 60, 12 * 60, 24 * 60, 7 * 24 * 60)
+        const val DEFAULT_KEEP_MIN = 12 * 60
+
+        fun keepLabel(min: Int) = when {
+            min < 60 -> "$min min"
+            min < 24 * 60 -> "${min / 60} h"
+            min == 24 * 60 -> "24 h"
+            else -> "${min / (24 * 60)} days"
+        }
+
         /** The connection test point fades quickly, so it never clutters anyone's map. */
         const val TEST_POINT_LIFE_MS = 10 * 1000L
         /** Changes send at once, but no more often than this per layer, so a flickering signal can't flood the server. */
@@ -124,7 +137,9 @@ class LiveFeed(
         layer.samples.clear()
         val rep = representative(samples)
         val last = samples.last()
-        val points = mutableListOf(update(key, rep, last, samples, ending))
+        val marker = update(key, rep, last, samples, ending)
+        // The Trail Point stays where this update was; the Live Marker moves on and is drawn on top.
+        val points = mutableListOf(marker.copy(uid = "${marker.uid}-t${++seq}", staleMs = keepMs, extra = marker.extra + ("trail" to "true")), marker)
         problem(key, layer, rep, last)?.let { points += it }
         layer.lastSentStatus = rep.status
         layer.lastSentAt = last.timeMs
@@ -155,7 +170,7 @@ class LiveFeed(
             colorHex = rep.props.optString("marker-color", MapStyle.NO_SERVICE_HEX),
             label = "$sim · $what ${clock(rep.timeMs)}",
             remarks = "${rep.props.optString("description").trim()}\n\n$what here at ${CotPoint.iso(rep.timeMs)}.",
-            timeMs = rep.timeMs, staleMs = PROBLEM_LIFE_MS, mission = mission,
+            timeMs = rep.timeMs, staleMs = maxOf(PROBLEM_LIFE_MS, keepMs), mission = mission,
             extra = mapOf("layer" to key, "problem" to what, "serviceStatus" to rep.status.label),
         )
     }
@@ -236,7 +251,7 @@ class LiveFeed(
             uid = "signalprobe-$driveId-gap-${++seq}", lat = g.lat, lon = g.lon, accuracyM = null,
             colorHex = if (anyNoService) MapStyle.NO_SERVICE_HEX else "#808080",
             label = "No updates for ${mins(endMs - g.startMs)}", remarks = remarks,
-            timeMs = g.startMs, staleMs = PROBLEM_LIFE_MS + (endMs - g.startMs), mission = mission,
+            timeMs = g.startMs, staleMs = maxOf(PROBLEM_LIFE_MS, keepMs) + (endMs - g.startMs), mission = mission,
             extra = mapOf("catchUp" to "true", "gapSeconds" to ((endMs - g.startMs) / 1000).toString()),
         )
     }

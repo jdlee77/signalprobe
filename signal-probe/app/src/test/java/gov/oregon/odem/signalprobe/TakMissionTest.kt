@@ -21,6 +21,8 @@ class TakMissionTest {
     private class FakeMissionService(certs: TakTestCerts, var exists: Boolean = false, val contentsCode: Int = 200, val subCode: Int = 201) : AutoCloseable {
         /** "METHOD path?query | Authorization | body" for every request. */
         val calls = CopyOnWriteArrayList<String>()
+        /** The size of each uploaded file. */
+        val uploads = CopyOnWriteArrayList<Int>()
         private val socket = (certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { needClientAuth = true }
         val port get() = socket.localPort
         init {
@@ -35,9 +37,11 @@ class TakMissionTest {
             val (method, target) = line().split(" ").let { it[0] to it[1] }
             val headers = generateSequence { line().takeIf { it.isNotEmpty() } }.associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
             val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { var n = 0; while (n < it.size) n += inp.read(it, n, it.size - n) }.decodeToString()
-            calls += "$method $target | ${headers["authorization"]} | $body"
+            calls += "$method $target | ${headers["authorization"]} | " + (if (target.startsWith("/Marti/sync/")) "${body.length} chars" else body)
             val path = target.substringBefore("?")
             val (code, answer) = when {
+                path == "/Marti/sync/upload" -> { uploads += body.length; 200 to """{"Hash":"hash${uploads.size}","Name":"x"}""" }
+                method == "DELETE" -> 200 to "{}"
                 method == "GET" -> if (exists) 200 to "{}" else 404 to ""
                 path.endsWith("/subscription") -> subCode to """{"data":{"token":"tok123"}}"""
                 path.endsWith("/contents") -> contentsCode to "{}"
@@ -149,6 +153,48 @@ class TakMissionTest {
         // A point the server never got is not added.
         val s = MissionSender({ false }, null)
         assertFalse(s.send("<event uid=\"x\"/>"))
+    }
+
+    private fun tick(i: Int): String {
+        val lat = 44.0 + i * 100 / 111_320.0
+        val sub = """{"slot":0,"carrier":"T-Mobile","service":{"state":0,"operator":"T-Mobile"},""" +
+            """"signal":{"ageMs":800,"parts":[{"rat":"LTE","rsrp":-90,"rsrq":-11,"rssnr":6}]},"display":{"networkType":13,"override":0}}"""
+        return """{"time":"2026-12-03T19:00:0$i.000Z","location":{"lat":$lat,"lon":-122.5,"accuracyM":4.0,"ageMs":500},"subs":[$sub]}"""
+    }
+
+    @Test fun theWholeDriveGoesIntoTheMissionAndReplacesItsEarlierCopy() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs, exists = true).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            val run = tmp.newFolder("20261203-190000")
+            File(run, "ticks.jsonl").writeText((0..3).joinToString("\n") { tick(it) })
+            DriveSync.queue(run)
+            assertTrue(DriveSync.isPending(run))
+
+            val first = DriveSync.send(run, dir, c, tmp.newFolder())
+            assertFalse(first.replaced)
+            assertFalse(DriveSync.isPending(run))
+            assertEquals("hash1", DriveSync.sentHash(run))
+            val upload = svc.calls.single { it.startsWith("POST /Marti/sync/upload?") }
+            assertTrue(upload, upload.contains("name=SignalProbe-") && upload.contains(".zip") && upload.contains("keywords=missionpackage"))
+            assertTrue(svc.uploads.single() > 100)
+            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive%20Test/contents?") && it.contains("\"hashes\":[\"hash1\"]") })
+
+            // Sent again (say after a rename): the new copy goes in and the old one comes out.
+            val again = DriveSync.send(run, dir, c, tmp.newFolder())
+            assertTrue(again.replaced)
+            assertEquals("hash2", DriveSync.sentHash(run))
+            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive%20Test/contents?hash=hash1") })
+        }
+    }
+
+    @Test fun aDriveWithoutGpsIsExplained() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        val (dir, c) = setup(certs, 1)
+        val run = tmp.newFolder("20261203-190000")
+        File(run, "ticks.jsonl").writeText("")
+        val e = runCatching { DriveSync.send(run, dir, c, tmp.newFolder()) }.exceptionOrNull()
+        assertTrue(e?.message ?: "", e!!.message!!.contains("no GPS positions"))
     }
 
     @Test fun thePhoneKeepsOneDeviceNameAndTheApiPortIsSaved() {

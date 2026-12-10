@@ -100,7 +100,7 @@ The TAK server group, named in the Collection Profile, that everyone collecting 
 _Not:_ the place raw Drives go (see Drive Library).
 
 **Live Feed**
-Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker, so the map shows where the Drive is now and where it had trouble (Problem Points), not a trail of every update. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, and Problem Points and Catch-up Updates after 12 hours; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
+Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker moving ahead of its Trail Points, with Problem Points where it had trouble. The driver sets the interval at Start (Off, 15 s, 30 s, 1 min or 5 min; default 30 s). Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, Trail Points after the time the driver chose, and Problem Points and Catch-up Updates after 12 hours or the trail's time if longer; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
 
 **Live Update**
 One summary per Radio for one interval of a Drive: the worst Service Status and typical strength across that interval's Readings, at the vehicle's latest position. A change of Service Status or Link Type (lost service, back in service, onto satellite, roaming) sends a Live Update at once, without waiting for the interval.
@@ -109,6 +109,9 @@ _Not:_ a Reading (a Live Update summarizes many Readings).
 **Live Marker**
 One point per Radio on the TAK map that moves with the Drive: each Live Update moves it to the vehicle's position and recolors it for the latest service. It names no driver, phone or Vehicle.
 _Not:_ a vehicle tracker (it exists only while the Radio is sending Live Updates, and fades soon after).
+
+**Trail Point**
+A point left at each Live Update's position, so the Drive's route shows as coverage dots behind the Live Marker. The driver chooses at Start how long Trail Points stay on TAK maps (15 minutes to 7 days; 12 hours by default).
 
 **Problem Point**
 A point left where a Radio lost service, fell to emergency only, or went onto satellite, labeled with the time. One per problem, however long it lasts; it stays after the Live Marker moves on.
