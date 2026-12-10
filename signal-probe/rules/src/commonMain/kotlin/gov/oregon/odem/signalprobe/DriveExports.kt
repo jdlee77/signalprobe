@@ -12,11 +12,11 @@ import kotlinx.serialization.json.JsonPrimitive
  *  - KMZ, one file per layer, for ATAK/WinTAK/iTAK, Google Earth and ArcGIS. Inside each .kmz:
  *      doc.kml          - the layer's points in folders by strength, problems first, so a TAK user
  *                         can show only the dead zones
- *      icons/<name>.png - the symbols: color is whose network (lighter when roaming), shape is the SIM
+ *      icons/<name>.png - the symbols: color is coverage (white center when roaming), shape is the SIM
  *                         (SIM 1 dot, other SIMs diamond, satellite ring), and the style's scale is
  *                         the signal strength. Colors are baked into the images rather than relying on
  *                         KML icon tinting, which not every viewer honors.
- *    Each placemark has a title, a pop-up description, a timestamp, and every value as ExtendedData
+ *    Each placemark has no name (so no text on the map), a pop-up description led by its title, a timestamp, and every value as ExtendedData
  *    (which ArcGIS turns into attribute fields).
  *  - A TAK data package (ATAK's "Data Package"; older docs say "Mission Package"): one .zip holding
  *    every layer's KMZ plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one step
@@ -107,8 +107,10 @@ object DriveExports {
         val coords = point.feature.obj("geometry").arr("coordinates")
         fun text(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
         sb.append("<Placemark>")
-        sb.append("<name>").append(esc(text("title"))).append("</name>")
-        sb.append("<description>").append(esc(text("description").replace("\n", "<br/>"))).append("</description>")
+        // No <name>: some map apps (ATAK among them) draw it next to every dot whatever the style says,
+        // and a zoomed-out drive turns into a wall of text. The title leads the tap details instead.
+        val details = text("title") + "\n" + text("description")
+        sb.append("<description>").append(esc(details.replace("\n", "<br/>"))).append("</description>")
         text("time").takeIf { it.isNotEmpty() }?.let { sb.append("<TimeStamp><when>").append(esc(it)).append("</when></TimeStamp>") }
         sb.append("<styleUrl>#").append(styleId(point.symbol)).append("</styleUrl>")
         sb.append("<ExtendedData>")

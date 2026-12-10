@@ -224,8 +224,10 @@ class ProbeService : Service() {
 
         val sm = getSystemService(SubscriptionManager::class.java)
         val infos = sm.activeSubscriptionInfoList.orEmpty()
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         infos.forEach { info ->
-            subs += Sub(info.subscriptionId, info.simSlotIndex, info.carrierName?.toString() ?: "?").also { it.start() }
+            subs += Sub(info.subscriptionId, info.simSlotIndex, info.carrierName?.toString() ?: "?",
+                CarrierChoice.load(prefs, info.subscriptionId)).also { it.start() }
         }
 
         File(dir, "device.json").writeText(deviceInfo(infos).toString(2))
@@ -443,7 +445,8 @@ class ProbeService : Service() {
 
     // ---------- Per-SIM watcher ----------
 
-    private inner class Sub(val subId: Int, val slot: Int, val carrier: String) {
+    /** @param chosen the carrier the user named at Start, or null to use the phone's name */
+    private inner class Sub(val subId: Int, val slot: Int, val carrier: String, val chosen: String?) {
         val tm: TelephonyManager = tmBase.createForSubscriptionId(subId)
         var display: TelephonyDisplayInfo? = null
         var lastSignalCb = 0L
@@ -523,6 +526,7 @@ class ProbeService : Service() {
 
         fun snapshot(now: Long): JSONObject {
             val o = JSONObject().put("subId", subId).put("slot", slot).put("carrier", carrier)
+            chosen?.let { o.put("carrierChosen", it) }
             try { o.put("signal", Dump.signal(tm.signalStrength)) } catch (t: Throwable) { o.put("signalError", t.toString()) }
             try { o.put("service", Dump.service(tm.serviceState)) } catch (t: Throwable) { o.put("serviceError", t.toString()) }
             o.put("display", Dump.display(display))
@@ -835,6 +839,7 @@ class ProbeService : Service() {
                 .put("satelliteOnly", if (Build.VERSION.SDK_INT >= 35) it.isOnlyNonTerrestrialNetwork else JSONObject.NULL)
                 .put("carrierSatelliteSettings", carrierSatelliteSettings(it.subscriptionId))
                 .put("carrier", it.carrierName?.toString()).put("displayName", it.displayName?.toString())
+                .put("carrierChosen", CarrierChoice.load(getSharedPreferences("settings", MODE_PRIVATE), it.subscriptionId) ?: JSONObject.NULL)
                 .put("mcc", it.mccString).put("mnc", it.mncString)
                 .put("eSim", it.isEmbedded).put("opportunistic", it.isOpportunistic)
         }))

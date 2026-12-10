@@ -35,7 +35,7 @@ class LiveFeedTest {
         seconds(1, cell("In Service", -100))
         assertEquals(2, markers.size)
         assertEquals("-100", attr(markers[1], "signalDbm"))      // median, not the -120 spike
-        assertEquals("SIM 1 T-Mobile · Fair", attr(markers[1], "callsign"))
+        assertEquals("SIM 1 T-Mobile", attr(markers[1], "callsign"))   // short: the color shows the coverage
         assertTrue(sent.all { it.contains("<dest mission=\"Drive Test\"/>") })
     }
 
@@ -116,6 +116,9 @@ class LiveFeedTest {
         seconds(65, cell("In Service", -100))
         val trail = sent.filter { attr(it, "trail") == "true" }
         assertEquals(markers.size, trail.size)                       // one Trail Point per marker update
+        // Trail Points draw with no text, so a zoomed-out trail isn't covered by labels.
+        assertTrue(trail.all { attr(it, "callsign") == "" && it.contains("<labels_on value=\"false\"/>") })
+        assertTrue(markers.none { it.contains("labels_on") })
         assertEquals(trail.size, trail.map { attr(it, "uid") }.toSet().size)   // each its own point
         assertEquals(CotPoint.iso(1_000_000L + 60 * 60_000L), attr(trail[0], "stale"))
         assertTrue(LiveFeed.KEEP_CHOICES_MIN.contains(LiveFeed.DEFAULT_KEEP_MIN))

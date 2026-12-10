@@ -20,7 +20,7 @@ Tools for mapping cellular and satellite direct-to-cell coverage along roads, fo
 
 The viewer opens the drive ZIPs the app and the plugin save and turns them into maps you can read in a browser. Every screenshot here uses the **made-up sample drives** ([`SAMPLE-Interstates.zip`](https://github.com/jdlee77/driveviewer/tree/main/sample)): 36 drives by two phones along the interstates. Download the sample and open it in the viewer to try everything below.
 
-**One drive.** The route on the map, colored by whose network carried the phone, and a timeline of signal strength and service for each SIM. Click a moment on the timeline to see it on the map.
+**One drive.** The route on the map, colored by coverage, and a timeline of signal strength and service for each SIM. Click a moment on the timeline to see it on the map.
 
 ![One sample drive: its route on the map and a signal timeline for each SIM](docs/images/viewer-one-drive.jpg)
 
@@ -47,14 +47,16 @@ The viewer opens the drive ZIPs the app and the plugin save and turns them into 
 | [`sample-exports/`](sample-exports/) | Example export files built from **made-up** readings, for trying imports before a real drive. |
 | [`docs/phase-1-plan.md`](docs/phase-1-plan.md) | The Phase 1 build plan, milestones M0–M7. |
 | [`docs/adr/`](docs/adr/) | Decision records: why things are built the way they are. |
-| [`CONTEXT.md`](CONTEXT.md) | The project glossary: what words like Drive, Reading, Map Layer, Network Color and Hex mean here. |
+| [`CONTEXT.md`](CONTEXT.md) | The project glossary: what words like Drive, Reading, Map Layer, Coverage Color and Hex mean here. |
 
 ## How the maps read
 
 Each drive exports one **map layer** per SIM, plus a **Satellite** layer when the phone used satellite.
 
-- **Color** shows whose network carried the phone. It is a lighter shade when roaming, dark blue for satellite, and black for no service.
-- **Dot size** shows signal strength.
+- **Color** shows coverage, in the same colors as the hex maps: green Strong, yellow Fair, orange Weak, red Degraded, purple emergency only, black no service. A dark blue ring is satellite.
+- **A white center** means roaming on another carrier's network. Every dot is the same size.
+- **No text** sits next to the dots, so a zoomed-out drive stays readable. Tap a dot for its carrier and signal.
+- **The carrier** is named in each layer's title. At Start you can pick each SIM's carrier (T-Mobile, AT&T, FirstNet, Verizon, or type another) if the phone's own name is wrong.
 
 See [`signal-probe/README.md`](signal-probe/README.md) for the full key.
 

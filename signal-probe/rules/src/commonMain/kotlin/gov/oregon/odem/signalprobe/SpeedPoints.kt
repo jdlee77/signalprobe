@@ -63,7 +63,7 @@ object SpeedPoints {
             if (at == null) { noGps++; continue }
             val sim = t.obj("dataSim")
             val slot = sim.int("slot") ?: 0
-            val home = MapStyle.homeNetwork(sim.str("carrier") ?: "SIM", homePlmn[slot])
+            val home = MapStyle.homeNetwork(MapPoints.simCarrier(sim) ?: "SIM", homePlmn[slot])
             val carrier = if (sim == null) "SIM" else MapPoints.simName(sim, home)
             val spotProfile = if (t.str("kind") == "spot") t.str("profile") ?: SpeedProfiles.STANDARD else null
             for (profile in listOf(SpeedProfiles.STANDARD, SpeedProfiles.VIDEO_UPLINK)) {
@@ -85,7 +85,7 @@ object SpeedPoints {
     /** The SIM name a test's layer is titled with, e.g. "T-Mobile". */
     fun carrierOf(t: JsonObject, homePlmn: Map<Int, String>): String {
         val sim = t.obj("dataSim") ?: return "SIM"
-        val home = MapStyle.homeNetwork(sim.str("carrier") ?: "SIM", homePlmn[sim.int("slot") ?: 0])
+        val home = MapStyle.homeNetwork(MapPoints.simCarrier(sim) ?: "SIM", homePlmn[sim.int("slot") ?: 0])
         return MapPoints.simName(sim, home)
     }
 
@@ -142,7 +142,7 @@ object SpeedPoints {
             "layer" to JsonPrimitive("SIM ${slot + 1} $carrier · ${layerName(profile)}"),
             "time" to JsonPrimitive(t.str("time") ?: ""),
             "sim" to JsonPrimitive(slot + 1),
-            "simCarrier" to JsonPrimitive(sim.str("carrier") ?: ""),
+            "simCarrier" to JsonPrimitive(MapPoints.simCarrier(sim) ?: ""),
             "homeNetwork" to JsonPrimitive(home.label),
             "carrier" to JsonPrimitive(sim.obj("service").str("operator")?.takeIf { it != "null" && it.isNotEmpty() } ?: carrier),
             "network" to JsonPrimitive(network),

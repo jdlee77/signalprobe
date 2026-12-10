@@ -10,7 +10,7 @@ One web page file, `DriveViewer.html`, for looking at Signal Probe drives on a l
 
 For the drive you picked:
 
-- **Map**: one layer per SIM and link type, drawn exactly as in the exports. Color is whose network carried the phone, size is strength, SIM 2 is a diamond, and satellite is a dark blue ring. **Route** is the full GPS track. Click a point to see that moment.
+- **Map**: one layer per SIM and link type, drawn exactly as in the exports (0.11.0). Color is coverage (the same colors as the hex maps), a white center is roaming, every dot is the same size, SIM 2 is a diamond, and satellite is a dark blue ring. **Route** is the full GPS track. Click a point to see that moment.
 - **Timeline**: one block per SIM, showing:
   - signal strength (dBm, colored by strength level) and service status;
   - satellite stretches;
