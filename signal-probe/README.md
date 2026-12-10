@@ -50,12 +50,14 @@ When you tap **Start recording**, you can name the drive (optional, e.g. "Highwa
 
 Each drive is split into **map layers**: one per SIM, plus a separate **Satellite** layer for a SIM that used satellite (e.g. T-Satellite). Example: "SIM 1 T-Mobile · Cell", "SIM 1 T-Mobile · Satellite", "SIM 2 FirstNet · Cell". Turn each on and off to compare them.
 
-- **Color = whose network:** T-Mobile magenta · AT&T/FirstNet light blue · Verizon red · other carriers gold · a **lighter shade** of the SIM's own color when **roaming** · **dark blue** for satellite · **white** for emergency only · **black** for no service. Discount brands use their host network's color (Mint/Metro → T-Mobile, Cricket → AT&T, Visible → Verizon).
-- **Size = signal strength:** biggest is Strong (above −90 dBm), then Fair, Weak, Degraded (below −115). Weak and Degraded dots have a **black outline** so problem spots stand out.
+- **Color = coverage (0.18),** the same colors as the hex maps: **green** Strong (above −90 dBm) · **yellow** Fair · **orange** Weak · **red** Degraded (below −115) · **purple** emergency only · **black** no service · **grey** no signal numbers (3G/2G).
+- **White center = roaming** on another carrier's network. Every dot is the same size.
+- **No text by the dots,** so a zoomed-out drive stays readable. Tap a dot: the details start with its title and say the coverage, the dBm, and the carrier.
+- **Which carrier** is in the layer name. At Start, under **Carrier for each SIM**, you can pick T-Mobile, AT&T, FirstNet or Verizon, or choose **Other…** and type a name; the app remembers it for that SIM card. Leave it on "As the phone says" to use the phone's name. Drives from older versions keep the phone's name.
 - **Shape = which layer:** SIM 1 is a dot, SIM 2 a larger diamond behind it, satellite a ring around the dot (a thicker ring means a stronger satellite signal).
 - While a SIM is on satellite, its Cell layer shows **No service** there; the satellite reading is in the Satellite layer. Places where satellite was only "available" are not drawn.
 
-A point is kept every 50 m, plus every time its color or size changes, so dead-zone edges are exact while the map stays light. Each point's pop-up lists the layer, time, network, strength, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
+A point is kept every 50 m, plus every time its look changes, so dead-zone edges are exact while the map stays light. Each point's pop-up lists the layer, time, coverage, carrier and network, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
 
 **Speed test layers (0.13).** A drive with speed tests also gets two more layers in every export, one per Speed Profile: "SIM 1 T-Mobile · Speed: Standard" and "SIM 1 T-Mobile · Speed: Video Uplink".
 - Each test is a **square** where it started, colored by its verdict: **green** Pass, **amber** Marginal, **red** Fail, **black** no connection. Spot Tests are drawn larger.
@@ -69,7 +71,7 @@ A point is kept every 50 m, plus every time its color or size changes, so dead-z
 
 Tap **the drive under Recordings → Export: SARTopo / CalTopo map (GeoJSON)**. You get one `.geojson` file per map layer in `Downloads/SignalProbe`, and the share menu opens. In SARTopo, use **Import** and choose the file.
 
-Not yet confirmed: whether SARTopo honors the dot size (`marker-size`). If every dot imports at the same size, tell us; SARTopo exports will then switch to one strength-colored and one network-colored file per layer.
+Dots are colored by coverage (`marker-color`), so SARTopo shows them correctly even though it may ignore dot size.
 
 ## View a drive in TAK or Google Earth (KMZ)
 
@@ -234,7 +236,7 @@ Without it the build falls back to Gradle's own debug key: fine for trying chang
 
 ### The coverage rules (`rules/`)
 
-The rules that turn a recording into map points (Service Status, strength levels, Network Color, satellite detection, which signal reading is fresh, thinning) live once in `rules/`, a Kotlin Multiplatform module built for the app and as JavaScript for the Drive Test Viewer (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). The app's exports and Live Feed call it; nothing in `app/` should decide how a point looks.
+The rules that turn a recording into map points (Service Status, strength levels, Coverage Color, satellite detection, which signal reading is fresh, thinning) live once in `rules/`, a Kotlin Multiplatform module built for the app and as JavaScript for the Drive Test Viewer (`docs/adr/0005-one-copy-of-the-coverage-rules.md`). The app's exports and Live Feed call it; nothing in `app/` should decide how a point looks.
 
 ```bash
 ./gradlew :rules:allTests

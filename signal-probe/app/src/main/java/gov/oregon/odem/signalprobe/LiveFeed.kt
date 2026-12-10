@@ -139,7 +139,7 @@ class LiveFeed(
         val last = samples.last()
         val marker = update(key, rep, last, samples, ending)
         // The Trail Point stays where this update was; the Live Marker moves on and is drawn on top.
-        val points = mutableListOf(marker.copy(uid = "${marker.uid}-t${++seq}", staleMs = keepMs, extra = marker.extra + ("trail" to "true")), marker)
+        val points = mutableListOf(marker.copy(uid = "${marker.uid}-t${++seq}", staleMs = keepMs, extra = marker.extra + ("trail" to "true"), showLabel = false), marker)
         problem(key, layer, rep, last)?.let { points += it }
         layer.lastSentStatus = rep.status
         layer.lastSentAt = last.timeMs
@@ -193,7 +193,8 @@ class LiveFeed(
         val p = rep.props
         val satellite = p.optString("linkType") == "Satellite"
         val sim = key.substringBefore(" · ")
-        val label = "$sim · ${p.optString("strength")}"
+        // Short, so it doesn't cover the trail; the coverage is the dot's color and in the details.
+        val label = if (satellite) "$sim · Satellite" else sim
         val without = samples.count { it.status == ServiceStatus.NO_SERVICE }
         val remarks = buildString {
             append(p.optString("description").trim())

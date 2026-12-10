@@ -708,7 +708,7 @@
           el('span', { class: 'chip', style: `background:${band};color:${textOn(band)}`, text: isSat ? p.strength : p.serviceStatus }),
           el('span', { class: 'big', text: isSat ? (p.satelliteSignal ? `signal ${p.satelliteSignal}` : 'signal unknown') : p.signalDbm != null ? `${p.signalDbm} dBm` : '' })),
         kv([
-          ['Network', isSat ? `${p.carrier} (satellite)` : p.network === 'None' ? 'No tower' : `${p.carrier}${p.roaming ? ' (roaming)' : ''} · ${p.network}`],
+          ['Carrier', isSat ? `${p.carrier} (satellite)` : p.network === 'None' ? 'No tower' : `${p.carrier}${p.roaming ? ' (roaming)' : ''} · ${p.network}`],
           ['Strength', p.strength],
           p.signalMetric ? ['Measured as', p.signalMetric] : null,
           ['Signal numbers', signalAge(p)],

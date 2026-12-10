@@ -106,7 +106,7 @@ object MapPoints {
         val subs = tick.arr("subs")?.mapNotNull { it as? JsonObject } ?: return emptyList()
         return subs.flatMap { sub ->
             val slot = sub.int("slot") ?: 0
-            val home = MapStyle.homeNetwork(sub.str("carrier") ?: "SIM", homePlmn[slot])
+            val home = MapStyle.homeNetwork(simCarrier(sub) ?: "SIM", homePlmn[slot])
             val carrier = simName(sub, home)
             points(tick, sub, lat, lon, drive, home, subs.size == 1).map { SimPoint(slot, carrier, it) }
         }
@@ -122,11 +122,18 @@ object MapPoints {
     }
 
     /**
+     * The SIM's carrier: the name the user chose at Start ("carrierChosen"), else the name the phone gave.
+     * Drives recorded before the choice existed keep the phone's name.
+     */
+    fun simCarrier(sub: JsonObject?): String? =
+        sub.str("carrierChosen")?.takeIf { it.isNotBlank() && it != "null" } ?: sub.str("carrier")
+
+    /**
      * The SIM's name for layer titles. Some phones name a T-Mobile SIM "T-Satellite" (first real drive,
      * Samsung, Android 17); that name would read as satellite coverage, so the home network is used instead.
      */
     fun simName(sub: JsonObject, home: Network): String {
-        val name = sub.str("carrier") ?: "SIM"
+        val name = simCarrier(sub) ?: "SIM"
         return if (Satellite.nameMatch(name) != null && home != Network.OTHER) home.label else name
     }
 
@@ -161,7 +168,7 @@ object MapPoints {
         val satellite = verdict.connected
         val operator = service.str("operator")?.takeIf { it != "null" } ?: ""
         val roaming = service.bool("roaming") == true
-        val simCarrier = sub.str("carrier") ?: ""
+        val simCarrier = simCarrier(sub) ?: ""
 
         val out = mutableListOf<Point>()
 
@@ -169,7 +176,7 @@ object MapPoints {
         val cellClass = if (satellite) Classified(ServiceStatus.NO_SERVICE, Band.BLACK, null, null)
             else ColorBand.classify(state, lte.int("rsrp"), nr.int("ssRsrp")) ?: return emptyList()
         val cellRoaming = roaming && cellClass.status != ServiceStatus.NO_SERVICE && cellClass.status != ServiceStatus.EMERGENCY_ONLY
-        val cellSym = MapStyle.cell(sub.int("slot") ?: 0, cellClass.band, home, cellRoaming)
+        val cellSym = MapStyle.cell(sub.int("slot") ?: 0, cellClass.band, cellRoaming)
         val network = if (cellClass.status == ServiceStatus.NO_SERVICE) "None"
             else networkLabel(tech ?: display.int("networkType"), display.int("override"), nr != null, lte != null, fresh.legacyRat)
         val cellCarrier = if (satellite) simCarrier else operator.ifEmpty { simCarrier }
@@ -226,7 +233,7 @@ object MapPoints {
             "layer" to JsonPrimitive("SIM ${slot + 1} ${simName(sub, home)} · ${link.label}"),
             "time" to JsonPrimitive(tick.str("time") ?: ""),
             "sim" to JsonPrimitive(slot + 1),
-            "simCarrier" to JsonPrimitive(sub.str("carrier") ?: ""),
+            "simCarrier" to JsonPrimitive(simCarrier(sub) ?: ""),
             "homeNetwork" to JsonPrimitive(home.label),
             "carrier" to JsonPrimitive(carrier),
             "network" to JsonPrimitive(network),
@@ -263,8 +270,11 @@ object MapPoints {
         p["description"] = JsonPrimitive(buildString {
             append("${text("drive")}\n${text("time")}\n")
             append("${text("layer")}\n")
-            append("Network: ${text("colorMeaning")}${if (!sat) ", ${text("network")}" else " (${text("carrier")})"}\n")
-            append("Strength: ${sym.strength}\n")
+            val dbm = text("signalDbm").takeIf { !sat && it != "null" }?.let { ", $it dBm" } ?: ""
+            append("Coverage: ${sym.strength}$dbm\n")
+            if (sat) append("Carrier: ${text("carrier")} (satellite)\n")
+            else append("Carrier: ${text("carrier")}${if (text("roaming") == "true") " (roaming)" else ""}" +
+                "${text("network").takeIf { it != "None" }?.let { ", $it" } ?: ""}\n")
             if ("lteRsrp" in p && lte != null) append("LTE RSRP ${v(lte.int("rsrp"))}, RSRQ ${v(lte.int("rsrq"))}, SINR ${v(lte.int("rssnr"))}\n")
             if ("nrSsRsrp" in p && nr != null) append("5G SS-RSRP ${v(nr.int("ssRsrp"))}, SINR ${v(nr.int("ssSinr"))}\n")
             if ("note" in p) append("${text("note")}\n")

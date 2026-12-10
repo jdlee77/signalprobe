@@ -11,11 +11,12 @@ import kotlin.math.sqrt
 object IconArt {
     private const val SIZE = 64
     private const val SUB = 4   // 4x4 samples per pixel for smooth edges
+    private const val DARK = 0x202020
 
     fun png(icon: Icon): ByteArray {
         val fill = rgb(icon.hex)
-        // A white symbol needs a dark edge; everything else gets a white edge so it shows on dark maps.
-        val edge = if (icon.hex.equals("#FFFFFF", true)) 0x303030 else 0xFFFFFF
+        // A white edge inside a thin dark one, so every color shows on light maps and dark imagery alike.
+        val edge = 0xFFFFFF
         val pixels = IntArray(SIZE * SIZE)
         for (py in 0 until SIZE) for (px in 0 until SIZE) {
             var a = 0; var r = 0; var g = 0; var b = 0
@@ -41,8 +42,10 @@ object IconArt {
             val outer = 29.0
             when {
                 d > outer -> null
-                d > outer - 3 -> edge
-                icon.outlined && d > outer - 9 -> 0x000000
+                d > outer - 1.5 -> DARK
+                d > outer - 4 -> edge
+                icon.roaming && d < 9 -> 0xFFFFFF
+                icon.roaming && d < 11 -> DARK
                 else -> fill
             }
         }

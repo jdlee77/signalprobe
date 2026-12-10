@@ -28,10 +28,13 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.AdapterView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ArrayAdapter
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -334,6 +337,7 @@ class MainActivity : Activity() {
             placements.forEachIndexed { i, p -> addView(RadioButton(this@MainActivity).apply { id = i + 1; text = p.label }) }
             PhonePlacement.of(prefs.getString("placement", null))?.let { check(it.ordinal + 1) }
         }
+        val carrierRows = carrierPickers()
         val tak = TakSetup.load(takDir)?.takeIf { it.ready }
         val choices = LiveFeed.INTERVALS_S
         val liveGroup = RadioGroup(this).apply {
@@ -393,6 +397,14 @@ class MainActivity : Activity() {
             addView(field)
             addView(sectionLabel("WHERE IS THE PHONE?"), spaced(20))
             addView(placementGroup, spaced(4))
+            if (carrierRows.isNotEmpty()) {
+                addView(sectionLabel("CARRIER FOR EACH SIM"), spaced(20))
+                carrierRows.forEach { addView(it.view, spaced(6)) }
+                addView(TextView(this@MainActivity).apply {
+                    textSize = 13f; alpha = 0.7f
+                    text = "Used to name the SIM on every map. Dot colors show coverage, not the carrier."
+                }, spaced(4))
+            }
             addView(sectionLabel("LIVE FEED TO TAK"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(keepLabel, spaced(10))
@@ -414,6 +426,8 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val picked = placements.getOrNull(placementGroup.checkedRadioButtonId - 1)
             if (picked == null) { toast("Choose where the phone is before starting."); return@setOnClickListener }
+            val missingName = carrierRows.firstOrNull { it.typedButEmpty() }
+            if (missingName != null) { toast("Type the carrier's name for ${missingName.title}, or pick one."); return@setOnClickListener }
             pendingName = field.text.toString().trim().ifEmpty { null }
             pendingPlacement = picked.label
             pendingLive = if (tak == null) 0 else choices[liveGroup.checkedRadioButtonId - 1]
@@ -421,11 +435,67 @@ class MainActivity : Activity() {
             val budgetMb = budgets.getOrElse(budgetGroup.checkedRadioButtonId - 1) { SpeedRules.DEFAULT_BUDGET_MB }
             pendingSpeedMb = if (server != null && speedSwitch.isChecked) budgetMb else 0
             prefs.edit().putString("placement", picked.label).apply {
+                carrierRows.forEach { CarrierChoice.save(this, it.subId, it.chosen()) }
                 if (tak != null) putInt("liveInterval", pendingLive).putInt("liveKeepMin", pendingKeepMin)
                 if (server != null) putBoolean("speedOn", speedSwitch.isChecked).putInt("speedBudgetMb", budgetMb)
             }.apply()
             dialog.dismiss()
             start()
+        }
+    }
+
+    /** One SIM's carrier pick list on the Start screen. */
+    private class CarrierRow(val subId: Int, val title: String, val view: View, val chosen: () -> String?, val typedButEmpty: () -> Boolean)
+
+    /**
+     * A pick list per SIM: the phone's own name first, then the main carriers, then Other with a typed
+     * name. Empty when the SIMs can't be read yet (phone permission not given): the phone's names are used.
+     */
+    private fun carrierPickers(): List<CarrierRow> {
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val infos = try {
+            getSystemService(android.telephony.SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty()
+        } catch (_: SecurityException) { emptyList() }
+        return infos.sortedBy { it.simSlotIndex }.map { info ->
+            val phoneName = info.carrierName?.toString()?.takeIf { it.isNotBlank() } ?: "unknown"
+            val title = "SIM ${info.simSlotIndex + 1}"
+            val options = listOf("As the phone says ($phoneName)") + MapStyle.CARRIER_CHOICES + CarrierChoice.OTHER
+            val saved = CarrierChoice.load(prefs, info.subscriptionId)
+            val spinner = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, options)
+            }
+            val typed = EditText(this).apply {
+                hint = "Carrier name"; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            }
+            when {
+                saved == null -> spinner.setSelection(0)
+                saved in MapStyle.CARRIER_CHOICES -> spinner.setSelection(1 + MapStyle.CARRIER_CHOICES.indexOf(saved))
+                else -> { spinner.setSelection(options.size - 1); typed.setText(saved) }
+            }
+            fun isOther() = spinner.selectedItemPosition == options.size - 1
+            typed.visibility = if (isOther()) View.VISIBLE else View.GONE
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    typed.visibility = if (isOther()) View.VISIBLE else View.GONE
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainActivity).apply { text = title; textSize = 14f })
+                addView(spinner)
+                addView(typed)
+            }
+            CarrierRow(info.subscriptionId, title, box,
+                chosen = {
+                    val pos = spinner.selectedItemPosition
+                    when {
+                        pos <= 0 -> null
+                        isOther() -> typed.text.toString().trim().ifEmpty { null }
+                        else -> options[pos]
+                    }
+                },
+                typedButEmpty = { isOther() && typed.text.isBlank() })
         }
     }
 

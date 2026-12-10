@@ -31,6 +31,11 @@ data class CotPoint(
     val mission: String?,
     /** Plain values for anyone reading the raw message; ATAK ignores elements it doesn't know. */
     val extra: Map<String, String> = emptyMap(),
+    /**
+     * False for Trail Points: no text next to the dot, so a zoomed-out trail stays readable. Tapping
+     * still shows the remarks.
+     */
+    val showLabel: Boolean = true,
 ) {
     fun xml(): String {
         val argb = (0xFF000000.toInt() or colorHex.removePrefix("#").toInt(16)).toString()
@@ -41,7 +46,8 @@ data class CotPoint(
             append(" time=\"${iso(timeMs)}\" start=\"${iso(timeMs)}\" stale=\"${iso(timeMs + staleMs)}\">")
             append("<point lat=\"${"%.7f".format(Locale.US, lat)}\" lon=\"${"%.7f".format(Locale.US, lon)}\" hae=\"9999999.0\" ce=\"$ce\" le=\"9999999.0\"/>")
             append("<detail>")
-            append("<contact callsign=\"${esc(label)}\"/>")
+            if (showLabel) append("<contact callsign=\"${esc(label)}\"/>")
+            else append("<contact callsign=\"\"/><labels_on value=\"false\"/>")
             append("<color argb=\"$argb\"/>")
             append("<usericon iconsetpath=\"COT_MAPPING_SPOTMAP/b-m-p-s-m/$argb\"/>")
             append("<remarks>${esc(remarks)}</remarks>")

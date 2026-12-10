@@ -3,15 +3,17 @@ package gov.oregon.odem.signalprobe
 import kotlin.math.roundToLong
 
 /**
- * How a Reading is drawn on a Reading map (CONTEXT.md: Network Color, Strength Size, Map Layer).
- * Color says whose network carried the Reading; size says how strong it was.
+ * How a Reading is drawn on a Reading map (CONTEXT.md: Coverage Color, Map Layer; docs/adr/0010).
+ * Color says how good the coverage was, in the same Color Band colors as the hex maps; every dot is the
+ * same size; a white center marks roaming. The carrier is named in the layer and in the tap details.
  * Pure Kotlin with no Android calls, so the rules can be tested on their own.
  */
-enum class Network(val label: String, val hex: String, val roamingHex: String) {
-    TMOBILE("T-Mobile", "#E20074", "#F7A8CF"),
-    ATT("AT&T / FirstNet", "#29B6F6", "#B9E6FC"),
-    VERIZON("Verizon", "#D50000", "#F4A3A3"),
-    OTHER("Other carrier", "#C9A227", "#EEDC9A"),
+/** A SIM's home network, used to name it when the phone gives it no usable name. */
+enum class Network(val label: String) {
+    TMOBILE("T-Mobile"),
+    ATT("AT&T / FirstNet"),
+    VERIZON("Verizon"),
+    OTHER("Other carrier"),
 }
 
 enum class LinkType(val label: String) { CELL("Cell"), SATELLITE("Satellite") }
@@ -19,11 +21,14 @@ enum class LinkType(val label: String) { CELL("Cell"), SATELLITE("Satellite") }
 /** DOT and DIAMOND: a SIM's cell readings; RING: satellite; SQUARE: a Speed Test. */
 enum class Shape { DOT, DIAMOND, RING, SQUARE }
 
-/** One map symbol image. [ringLevel] (satellite only): satellite signal level 0–4, or null if unknown. */
-data class Icon(val shape: Shape, val hex: String, val outlined: Boolean = false, val ringLevel: Int? = null) {
+/**
+ * One map symbol image. [ringLevel] (satellite only): satellite signal level 0–4, or null if unknown.
+ * [roaming]: a white center, for a Reading carried by another carrier's network.
+ */
+data class Icon(val shape: Shape, val hex: String, val roaming: Boolean = false, val ringLevel: Int? = null) {
     val fileName: String get() = buildString {
         append(shape.name.lowercase()).append('-').append(hex.removePrefix("#").lowercase())
-        if (outlined) append("-outlined")
+        if (roaming) append("-roaming")
         if (shape == Shape.RING) append("-level").append(ringLevel?.toString() ?: "unknown")
     }.plus(".png")
 }
@@ -35,9 +40,9 @@ data class Symbol(
     val scale: Double,
     /** CalTopo / SARTopo "marker-size" (1 = CalTopo's default size). */
     val markerSize: Double,
-    /** Plain-language color meaning, e.g. "T-Mobile, roaming". */
+    /** Plain-language color meaning, e.g. "Weak, roaming". */
     val colorMeaning: String,
-    /** Plain-language size meaning, e.g. "Weak". */
+    /** Plain-language strength, e.g. "Weak". */
     val strength: String,
     /** The folder this Reading is sorted into inside its Map Layer. */
     val group: String,
@@ -45,8 +50,11 @@ data class Symbol(
 
 object MapStyle {
     const val SATELLITE_HEX = "#1A3A8F"
-    const val EMERGENCY_HEX = "#FFFFFF"
-    const val NO_SERVICE_HEX = "#000000"
+    val EMERGENCY_HEX = Band.PURPLE.hex
+    val NO_SERVICE_HEX = Band.BLACK.hex
+
+    /** The carriers offered when the user names a SIM's carrier at Start; anything else is typed in. */
+    val CARRIER_CHOICES = listOf("T-Mobile", "AT&T", "FirstNet", "Verizon")
 
     private val IGNORE = RegexOption.IGNORE_CASE
 
@@ -77,16 +85,6 @@ object MapStyle {
     /** SIM 1 draws as a dot; any other SIM as a larger diamond, so both show at the same spot. */
     fun cellShape(slot: Int) = if (slot == 0) Shape.DOT else Shape.DIAMOND
 
-    /** Strength Size: Strong biggest, Degraded smallest but never under two-thirds of Strong. */
-    private fun sizeOf(band: Band) = when (band) {
-        Band.GREEN -> 1.0
-        Band.YELLOW -> 0.85
-        Band.ORANGE -> 0.75
-        Band.RED -> 0.67
-        Band.PURPLE, Band.BLACK -> 0.85
-        Band.GREY -> 0.75
-    }
-
     private fun strengthName(band: Band) = when (band) {
         Band.GREEN -> "Strong"; Band.YELLOW -> "Fair"; Band.ORANGE -> "Weak"; Band.RED -> "Degraded"
         Band.PURPLE -> "Emergency only"; Band.BLACK -> "No service"; Band.GREY -> "Legacy network or no reading"
@@ -100,23 +98,17 @@ object MapStyle {
 
     private fun satelliteGroup(level: Int?) = if (level == null) "Satellite level unknown" else "Satellite level $level of 4"
 
-    fun cell(slot: Int, band: Band, home: Network, roaming: Boolean): Symbol {
+    fun cell(slot: Int, band: Band, roaming: Boolean): Symbol {
         val shape = cellShape(slot)
-        val (hex, meaning) = when (band) {
-            Band.BLACK -> NO_SERVICE_HEX to "No service"
-            Band.PURPLE -> EMERGENCY_HEX to "Emergency only"
-            else -> if (roaming) home.roamingHex to "${home.label}, roaming" else home.hex to home.label
-        }
-        val outlined = band == Band.ORANGE || band == Band.RED
-        val size = sizeOf(band)
+        val strength = strengthName(band)
         // The diamond is drawn bigger so its corners show around a SIM 1 dot at the same spot.
         val shapeScale = if (shape == Shape.DIAMOND) 1.35 else 1.0
         return Symbol(
-            icon = Icon(shape, hex, outlined),
-            scale = round2(size * shapeScale),
-            markerSize = round2(size * 1.5),
-            colorMeaning = meaning,
-            strength = strengthName(band),
+            icon = Icon(shape, band.hex, roaming),
+            scale = shapeScale,
+            markerSize = 1.5,
+            colorMeaning = if (roaming) "$strength, roaming" else strength,
+            strength = strength,
             group = band.label,
         )
     }

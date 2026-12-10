@@ -138,14 +138,14 @@ The number that sets a Reading's color: LTE RSRP, or 5G SS-RSRP when on 5G. Read
 
 **Color Band**
 The strength level of a Reading, from the Signal Metric and Service Status: Strong > −90 · Fair −90 to −105 · Weak −105 to −115 · Degraded < −115 · Emergency Only · No Service · Legacy network.
-On Hex maps it is shown as color: Green · Yellow · Orange · Red · Purple · Black · Grey.
-On Reading maps it is shown as Strength Size, because color there is the Network Color.
+It is shown as color everywhere, on Hex maps and Reading maps alike: Green · Yellow · Orange · Red · Purple · Black · Grey.
 
-**Network Color**
-The color of a Reading on a Reading map: whose network carried it. T-Mobile magenta · AT&T/FirstNet light blue · Verizon red · any other carrier gold · a lighter shade of the SIM's own carrier color when Roaming · dark blue for Satellite (any provider) · white for Emergency Only · black for No Service.
+**Coverage Color**
+The color of a Reading on a Reading map: its Color Band. Every Cellular Reading's dot is the same size; a white center marks Roaming. A Satellite Reading is a dark blue ring whose thickness follows the satellite signal level. The carrier is not shown by color: it is named in the Map Layer and in the Reading's details.
+_Avoid_: Network Color, Strength Size (the earlier scheme: color by carrier, size by strength; replaced, docs/adr/0010)
 
-**Strength Size**
-On a Reading map, a Reading's dot size from its Color Band: Strong largest, Degraded smallest but never below about two-thirds of Strong. Weak and Degraded dots carry a black outline so problem spots stay easy to see. A Satellite Reading is a ring whose thickness follows the satellite signal level.
+**Chosen Carrier**
+The carrier the user names for a SIM at Start (T-Mobile, AT&T, FirstNet, Verizon, or any typed name), when the phone's own name is wrong or unhelpful. It names the SIM everywhere the drive is shown. The phone's own name is still recorded beside it. Drives recorded without a choice use the phone's name.
 
 **Roaming**
 A Cellular Reading taken on a network other than the SIM's own carrier's. A FirstNet SIM on AT&T is not Roaming.

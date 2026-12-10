@@ -52,8 +52,8 @@ class GeoJsonExportTest {
         assertEquals(1, r.skippedNoGps)
 
         val tmo = props(r.files[0])
-        assertEquals(listOf(Network.TMOBILE.hex, Network.TMOBILE.hex, MapStyle.NO_SERVICE_HEX), tmo.map { it.getString("marker-color") })
-        assertEquals(listOf(1.5, 1.5, 1.27), tmo.map { it.getDouble("marker-size") })
+        assertEquals(listOf(Band.GREEN.hex, Band.GREEN.hex, MapStyle.NO_SERVICE_HEX), tmo.map { it.getString("marker-color") })
+        assertEquals(listOf(1.5, 1.5, 1.5), tmo.map { it.getDouble("marker-size") })
         assertEquals(listOf("Strong", "Strong", "No service"), tmo.map { it.getString("strength") })
 
         val p = tmo[0]
@@ -63,20 +63,20 @@ class GeoJsonExportTest {
         assertEquals(60L, p.getLong("speedMph"))
         assertEquals("Drive Thu Dec 3, 7:00 PM", p.getString("drive"))
 
-        // FirstNet is on AT&T's network: light blue, Fair size.
+        // Color is coverage whatever the carrier: Fair is yellow, same size as every dot.
         val first = props(r.files[1])[0]
-        assertEquals(Network.ATT.hex, first.getString("marker-color"))
-        assertEquals(1.27, first.getDouble("marker-size"), 1e-9)
+        assertEquals(Band.YELLOW.hex, first.getString("marker-color"))
+        assertEquals(1.5, first.getDouble("marker-size"), 1e-9)
     }
 
-    @Test fun roamingIsALighterShadeOfTheSimsOwnCarrier() {
+    @Test fun roamingKeepsTheCoverageColorAndSaysSo() {
         val run = tmp.newFolder("20261203-190000")
         java.io.File(run, "ticks.jsonl").writeText(tick(0, 0.0, sub(0, "T-Mobile", 0, -101, roaming = true, operator = "AT&T")))
 
         val p = props(GeoJsonExport.export(run, tmp.newFolder("out")).files[0])[0]
-        assertEquals(Network.TMOBILE.roamingHex, p.getString("marker-color"))
+        assertEquals(Band.YELLOW.hex, p.getString("marker-color"))
         assertTrue(p.getBoolean("roaming"))
-        assertEquals("T-Mobile, roaming", p.getString("colorMeaning"))
+        assertEquals("Fair, roaming", p.getString("colorMeaning"))
         assertEquals("AT&T", p.getString("carrier"))
         assertEquals("-101 dBm AT&T (roaming)", p.getString("title"))
     }
