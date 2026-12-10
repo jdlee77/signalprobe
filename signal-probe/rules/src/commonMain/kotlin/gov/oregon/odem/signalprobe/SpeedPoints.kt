@@ -93,6 +93,15 @@ object SpeedPoints {
     fun judgedFor(t: JsonObject, profile: String): Boolean =
         t.str("kind") != "spot" || (t.str("profile") ?: SpeedProfiles.STANDARD) == profile
 
+    /** How the test's map position was found: "fused" (Wi-Fi/cell estimate) or "gps" (also for tests recorded before 0.20). */
+    fun placedBy(t: JsonObject): String {
+        for (k in listOf("start", "end")) {
+            val o = t.obj(k) ?: continue
+            if (o.double("lat") != null && o.double("lon") != null) return o.str("source") ?: "gps"
+        }
+        return "gps"
+    }
+
     /** Where the test started, or where it ended if the start had no GPS fix. */
     private fun place(t: JsonObject): Pair<Double, Double>? {
         for (k in listOf("start", "end")) {
@@ -166,6 +175,8 @@ object SpeedPoints {
             "phonePlacement" to js(t.str("phonePlacement")),
             "testArea" to js(t.str("testArea")),
             "gpsAccuracyM" to (start?.get("accuracyM") ?: JsonNull),
+            // "fused": placed by Google's Wi-Fi/cell estimate because there was no GPS fix (issue #37).
+            "locationSource" to JsonPrimitive(if (placedBy(t) == "fused") "Wi-Fi/cell estimate" else "GPS"),
             "speedMph" to js(start.double("speedMps")?.let { (it * 2.23694).roundToLong() }),
             "endLat" to (end?.get("lat") ?: JsonNull),
             "endLon" to (end?.get("lon") ?: JsonNull),
@@ -217,7 +228,8 @@ object SpeedPoints {
             if (t.bool("cutOff") == true) append("\nCut off before the end")
         }
         if (t.bool("inFccHours") == false) append("\nOutside the FCC's counted hours (6 am to 10 pm)")
-        text("gpsAccuracyM")?.let { append("\nGPS ±$it m") }
+        if (text("locationSource") == "Wi-Fi/cell estimate") append("\nLocation: Wi-Fi/cell estimate${text("gpsAccuracyM")?.let { " ±$it m" } ?: ""} (no GPS fix)")
+        else text("gpsAccuracyM")?.let { append("\nGPS ±$it m") }
     }
 
     private fun d(t: JsonObject, k: String): JsonElement = t.double(k)?.let { num(it) } ?: JsonNull

@@ -13,8 +13,8 @@ android {
         applicationId = "gov.oregon.odem.signalprobe"
         minSdk = 31          // Android 12; TelephonyCallback needs 31
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.19.3"
+        versionCode = 34
+        versionName = "0.20.0"
     }
 
     // Published builds are signed with the project's permanent key, so every release can update the
@@ -64,6 +64,9 @@ dependencies {
     // Google's QR code scanner (Google Play services): draws its own camera screen, so the app
     // needs no camera permission. Used to set up TAK from a QR code.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Google's fused location (Wi-Fi, cell towers, sensors): a position indoors when there's no GPS fix,
+    // for test points, Spot Tests and speed tests only; drive readings stay GPS-only (issue #37).
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }
 
 val h3Native: Configuration by configurations.creating { isTransitive = false }

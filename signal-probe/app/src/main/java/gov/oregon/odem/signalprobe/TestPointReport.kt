@@ -8,10 +8,13 @@ object TestPointReport {
      */
     data class Mission(val created: Boolean, val error: String?, val channels: List<String> = emptyList())
 
+    /** One test point's outcome. [estimate]: e.g. "Wi-Fi/cell estimate ±35 m" when placed without GPS. */
+    data class Sent(val check: TakLink.Check, val joined: Mission?, val locationAgeMin: Long, val estimate: String?)
+
     /** True when the TAK setup works end to end: the server kept the connection and the point is in the mission. */
     fun success(check: TakLink.Check, joined: Mission?): Boolean = check.stayedOpen && joined != null && joined.error == null
 
-    fun text(check: TakLink.Check, mission: String, locationAgeMin: Long, joined: Mission? = null): String = buildString {
+    fun text(check: TakLink.Check, mission: String, locationAgeMin: Long, joined: Mission? = null, estimate: String? = null): String = buildString {
         if (!check.stayedOpen) {
             append("The phone reached the server, but the server closed the connection right after the test point. ")
             append("It probably did not accept this phone's certificate or account. ")
@@ -32,8 +35,11 @@ object TestPointReport {
             append("\n\nThe $mission mission is in channel ${ch.joinToString(", ")}. ")
             append("Only ATAK users in ${if (ch.size == 1) "that channel" else "one of those channels"} see it in Data Sync (ATAK: Settings, Channels).")
         }
-        append("\n\nIt's placed where this phone last knew its location")
-        append(if (locationAgeMin >= 2) " ($locationAgeMin minutes ago)" else "")
+        if (estimate != null) append("\n\nThere's no GPS fix here, so it's placed at Google's location for this phone ($estimate)")
+        else {
+            append("\n\nIt's placed where this phone last knew its location")
+            append(if (locationAgeMin >= 2) " ($locationAgeMin minutes ago)" else "")
+        }
         append(". It fades after 10 seconds, so look right away.")
     }
 }

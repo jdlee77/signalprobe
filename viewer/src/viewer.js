@@ -683,7 +683,7 @@
         s.connected && s.kind === 'spot' && s.profile === 'Video Uplink' && s.videoLatency != null ? ['Latency while sending', ms(s.videoLatency)] : null,
         s.cutOff ? ['Note', 'Cut off before the end'] : null,
         s.inFccHours === false ? ['FCC hours', 'Outside 6 am–10 pm (not counted by the FCC)'] : null,
-        s.lat == null ? ['Position', 'No GPS: not on the map'] : null,
+        s.lat == null ? ['Position', 'No GPS: not on the map'] : s.estimated ? ['Position', 'Approximate: Wi-Fi/cell estimate (no GPS fix)'] : null,
       ]));
   }
 

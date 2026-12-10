@@ -55,6 +55,9 @@ Where the phone sat during a Drive: **Dash mount**, **Seat/console**, **Pocket/b
 **Position Quality**
 How trustworthy a Reading's location is: reported accuracy and number of positioning satellites used.
 
+**Estimated Location**
+A location from Wi-Fi and cell towers (Google's location service) instead of GPS, used only when there is no recent GPS fix, and only for a test point, a Spot Test or a Speed Test. It is always marked as an estimate, with its accuracy. Readings never use it: a Drive's Readings wait for GPS.
+
 **Data Check**
 A small periodic test (every ~30 s) of whether data actually gets through, recording success and response time. Stored on the Reading taken at that moment.
 

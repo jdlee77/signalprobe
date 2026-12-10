@@ -949,12 +949,16 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2); toast("Allow location, then try again."); return
         }
         val lm = getSystemService(android.location.LocationManager::class.java)
-        val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-            ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
-            ?: run { toast("No location yet. Go outside or start a recording for a minute, then try again."); return }
-        val ageMin = ((System.currentTimeMillis() - loc.time) / 60_000).coerceAtLeast(0)
         val mission = c.mission
-        background("Saved. Sending a test point and watching the connection…", {
+        background("Saved. Finding this phone's location, then sending a test point and watching the connection…", {
+            // A recent GPS fix if there is one; indoors, Google's Wi-Fi/cell estimate (issue #37); else the last fix known.
+            val gps = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+            val fresh = gps?.takeIf { PhoneLocation.ageMs(it) <= 2 * 60_000L }
+            val fused = if (fresh == null) PhoneLocation.fusedNow(this) else null
+            val loc = fresh ?: fused ?: gps ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+                ?: throw TakSetupException("No location yet. Turn on Location (and Wi-Fi, which helps indoors), or go outside for a minute, then try again.")
+            val ageMin = (PhoneLocation.ageMs(loc) / 60_000).coerceAtLeast(0)
+            val estimate = if (loc === fused) PhoneLocation.label(PhoneLocation.SOURCE_FUSED, loc.accuracy.toDouble()) else null
             val link = TakLink(takDir, c)
             val point = LiveFeed.testPoint(mission, loc.latitude, loc.longitude)
             // Join first, so the server delivers the point to the mission's devices as it arrives.
@@ -967,9 +971,10 @@ class MainActivity : Activity() {
                 else try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null, m.channels) }
                 catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message, m.channels) }
             } else null
-            check to joined
-        }) { (check, joined) ->
-            val details = TestPointReport.text(check, mission, ageMin, joined)
+            TestPointReport.Sent(check, joined, ageMin, estimate)
+        }) { sent ->
+            val check = sent.check; val joined = sent.joined
+            val details = TestPointReport.text(check, mission, sent.locationAgeMin, joined, sent.estimate)
             if (TestPointReport.success(check, joined)) {
                 prefs.edit().putString(TAK_VERIFIED, takVerifiedKey(c, c.mission, c.channel)).apply()
                 // Everything worked: the server took the point and it's in the mission.

@@ -149,6 +149,7 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
             "time" to js(t.str("time")),
             "lat" to (at?.let { num(it.first) } ?: JsonNull),
             "lon" to (at?.let { num(it.second) } ?: JsonNull),
+            "estimated" to JsonPrimitive(at != null && SpeedPoints.placedBy(t) == "fused"),
             "kind" to js(t.str("kind")),
             "profile" to js(if (t.str("kind") == "spot") t.str("profile") ?: SpeedProfiles.STANDARD else null),
             "sim" to JsonPrimitive((t.obj("dataSim").int("slot") ?: 0) + 1),

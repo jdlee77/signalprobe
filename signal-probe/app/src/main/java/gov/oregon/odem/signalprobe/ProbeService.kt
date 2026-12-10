@@ -85,6 +85,11 @@ class ProbeService : Service() {
     private var h3Error: String? = null
 
     private var lastLoc: Location? = null
+    /** Google's fused (Wi-Fi/cell) position, for tests when GPS has no fix; never used for drive readings (issue #37). */
+    @Volatile private var lastFused: Location? = null
+    private val fusedCallback = object : com.google.android.gms.location.LocationCallback() {
+        override fun onLocationResult(r: com.google.android.gms.location.LocationResult) { r.lastLocation?.let { lastFused = it } }
+    }
     private var gnss: JSONObject? = null
     private var satEnabled: Boolean? = null
     /** Why satEnabled is null, for the readout. */
@@ -235,6 +240,12 @@ class ProbeService : Service() {
         startSpeedTests(dir, speedMb)
 
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
+        // A low-power fallback position for Spot Tests and speed tests indoors (Wi-Fi and cell towers, every 20 s).
+        try {
+            com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this).requestLocationUpdates(
+                com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY, 20_000L).build(),
+                fusedCallback, Looper.getMainLooper())
+        } catch (t: Throwable) { event("fusedLocationError", JSONObject().put("detail", t.toString())) }
         lm.registerGnssStatusCallback(mainExecutor, gnssCallback)
         startSatelliteWatch()
         try {
@@ -313,20 +324,37 @@ class ProbeService : Service() {
             sig?.cellSignalStrengths?.any { it is android.telephony.CellSignalStrengthLte } == true, null)
     } catch (t: Throwable) { "Unknown" }
 
-    private fun locationJson(): JSONObject? = lastLoc?.let { loc ->
+    /**
+     * Where a test is: a GPS fix from the last 30 s, else the latest Wi-Fi/cell estimate (marked
+     * "source": "fused"), else an older GPS fix. Drive readings don't use this (they stay GPS-only).
+     */
+    private fun testLocation(): Pair<Location, String>? {
+        val gps = lastLoc
+        val fused = lastFused
+        return when {
+            gps != null && PhoneLocation.ageMs(gps) <= PhoneLocation.GPS_FRESH_MS -> gps to PhoneLocation.SOURCE_GPS
+            fused != null && PhoneLocation.ageMs(fused) <= 2 * 60_000L -> fused to PhoneLocation.SOURCE_FUSED
+            gps != null -> gps to PhoneLocation.SOURCE_GPS
+            else -> null
+        }
+    }
+
+    private fun locationJson(): JSONObject? = testLocation()?.let { (loc, source) ->
         JSONObject().put("lat", loc.latitude).put("lon", loc.longitude).put("accuracyM", loc.accuracy)
+            .put("source", source)
             .put("speedMps", if (loc.hasSpeed()) loc.speed else JSONObject.NULL)
             .put("speedAccuracyMps", if (loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond else JSONObject.NULL)
     }
 
-    private fun testArea(): String? = lastLoc?.let { loc -> try { h3?.latLngToCellAddress(loc.latitude, loc.longitude, SpeedRules.TEST_AREA_RES) } catch (_: Throwable) { null } }
+    /** @param gpsOnly true for deciding automatic tests, so a jumpy Wi-Fi/cell estimate can't start extra tests */
+    private fun testArea(gpsOnly: Boolean = false): String? = (if (gpsOnly) lastLoc else testLocation()?.first)?.let { loc -> try { h3?.latLngToCellAddress(loc.latitude, loc.longitude, SpeedRules.TEST_AREA_RES) } catch (_: Throwable) { null } }
 
     /** Called each second: starts an automatic test when the rules allow one. */
     private fun maybeAutomaticTest(now: Long) {
         val budget = ProbeState.speedBudget ?: return
         val sim = dataSim()
         val onSatellite = (sim?.satellite()?.first?.connected == true) || (Build.VERSION.SDK_INT >= 35 && satNetworks.isNotEmpty())
-        val area = testArea()
+        val area = testArea(gpsOnly = true)
         val blocker = SpeedRules.automaticBlocker(area, testedAreas, now, lastSpeedMs, onSatellite, budget.left, ProbeState.speedBusy)
         if (blocker != null) return
         testedAreas += area!!
@@ -727,6 +755,9 @@ class ProbeService : Service() {
                 subs.forEach { append(it.headline()).append("\n\n") }
                 if (subs.isEmpty()) append("No active SIMs found.\n\n")
                 append(if (loc == null) "GPS: waiting for a fix" else "GPS: ±${loc.accuracy.toInt()} m · ${gnss?.optInt("used") ?: "?"} satellites")
+                if (loc == null || PhoneLocation.ageMs(loc) > PhoneLocation.GPS_FRESH_MS) lastFused?.let {
+                    append("\nNo GPS: tests use the Wi-Fi/cell location ±${it.accuracy.toInt()} m (drive readings wait for GPS)")
+                }
                 append("\nSatellite data network: ")
                 append(if (Build.VERSION.SDK_INT < 35) "not reported (needs Android 15)" else if (satNetworks.isEmpty()) "none" else "DETECTED")
                 append("\nSatellite modem: ")
@@ -856,6 +887,7 @@ class ProbeService : Service() {
             main.removeCallbacksAndMessages(null)
             subs.forEach { try { it.stop() } catch (_: Throwable) {} }
             try { lm.removeUpdates(locListener); lm.unregisterGnssStatusCallback(gnssCallback) } catch (_: Throwable) {}
+            try { com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(fusedCallback) } catch (_: Throwable) {}
             stopSatelliteWatch()
             try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) } catch (_: Throwable) {}
             currentCancel?.set(true)

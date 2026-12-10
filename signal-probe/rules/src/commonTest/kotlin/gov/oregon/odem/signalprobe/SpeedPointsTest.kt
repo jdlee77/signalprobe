@@ -98,4 +98,13 @@ class SpeedPointsTest {
         assertEquals("0.1", SpeedPoints.mbps(0.05))
         assertEquals("--", SpeedPoints.mbps(null))
     }
+
+    @Test fun aTestPlacedWithoutGpsSaysItsPositionIsAnEstimate() {
+        val indoor = """{"kind":"spot","profile":"Standard","time":"2026-12-10T10:00:00-08:00","start":{"lat":44.5,"lon":-123.0,"accuracyM":38.0,"source":"fused"},$sim,"network":"LTE","connected":true,"downMbps":30.0,"upMbps":5.0}"""
+        val p = SpeedPoints.collect(sequenceOf(indoor), "Office", emptyMap()).layers[0].points[0].properties
+        assertEquals("Wi-Fi/cell estimate", (p["locationSource"] as JsonPrimitive).content)
+        assertTrue((p["description"] as JsonPrimitive).content.contains("Location: Wi-Fi/cell estimate ±38.0 m (no GPS fix)"))
+        // Older tests have no source: GPS.
+        assertEquals("GPS", text(0, 0, "locationSource"))
+    }
 }
