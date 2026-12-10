@@ -46,6 +46,8 @@ class TakSetupTest {
     /** A TLS CoT server on this machine; every message it receives lands in [got]. */
     private class FakeTakServer(certs: TakTestCerts, val greeting: String? = null, val hangUpAfterOne: Boolean = false) : AutoCloseable {
         val got = LinkedBlockingQueue<String>()
+        /** Each connection's first message, which says who the connection is. */
+        val hellos = LinkedBlockingQueue<String>()
         private val socket = (certs.serverContext().serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { needClientAuth = true }
         val port get() = socket.localPort
         init {
@@ -58,12 +60,13 @@ class TakSetupTest {
                                 greeting?.let { s.getOutputStream().apply { write(it.toByteArray()); flush() } }
                                 val text = StringBuilder(); val buf = ByteArray(4096); val inp = s.getInputStream()
                                 while (true) {
-                                    if (hangUpAfterOne && got.isNotEmpty()) { s.close(); break }
+                                    if (hangUpAfterOne && got.isNotEmpty()) { s.close(); break }   // after the first point
                                     val n = inp.read(buf); if (n < 0) break
                                     text.append(String(buf, 0, n))
                                     while (true) {
                                         val end = text.indexOf("</event>"); if (end < 0) break
-                                        got += text.substring(0, end + 8); text.delete(0, end + 8)
+                                        val msg = text.substring(0, end + 8); text.delete(0, end + 8)
+                                        if (msg.contains("endpoint=\"*:-1:stcp\"")) hellos += msg else got += msg
                                     }
                                 }
                             } catch (_: Exception) {}
@@ -97,6 +100,13 @@ class TakSetupTest {
             val msg = server.got.poll(10, TimeUnit.SECONDS)
             assertNotNull(msg)
             assertTrue(msg!!.contains("<dest mission=\"Drive Test\"/>"))
+            // Before it, the connection said who it is: the phone's device name, already stale, at 0,0.
+            val hello = server.hellos.poll(10, TimeUnit.SECONDS)!!
+            assertTrue(hello.contains("uid=\"${TakSetup.clientUid(dir)}\""))
+            assertTrue(hello.contains("<contact callsign=\"Signal Probe\" endpoint=\"*:-1:stcp\"/>"))
+            val stamp = Regex("time=\"([^\"]+)\"").find(hello)!!.groupValues[1]
+            assertTrue(hello.contains("stale=\"$stamp\""))
+            assertTrue(hello.contains("lat=\"0.0\" lon=\"0.0\""))
             link.close()
         }
     }

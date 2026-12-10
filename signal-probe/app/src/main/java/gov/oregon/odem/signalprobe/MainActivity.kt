@@ -765,11 +765,14 @@ class MainActivity : Activity() {
         background("Sending a test point and watching the connection…", {
             val link = TakLink(takDir, c)
             val point = LiveFeed.testPoint(mission, loc.latitude, loc.longitude)
+            // Join first, so the server delivers the point to the mission's devices as it arrives.
+            val m = mission?.let { TakMission(takDir, c, it) }
+            val joinError = m?.let { try { it.join(); null } catch (e: TakSetupException) { e.message } }
             val check = link.check(point.xml())
             if (!check.sent) throw TakSetupException("Could not reach the TAK server: ${link.lastError ?: "unknown problem"}.")
-            val joined = if (mission != null && check.stayedOpen) {
-                val m = TakMission(takDir, c, mission)
-                try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null) }
+            val joined = if (m != null && check.stayedOpen) {
+                if (joinError != null) TestPointReport.Mission(m.created, joinError)
+                else try { m.add(listOf(point.uid)); TestPointReport.Mission(m.created, null) }
                 catch (e: TakSetupException) { TestPointReport.Mission(m.created, e.message) }
             } else null
             check to joined

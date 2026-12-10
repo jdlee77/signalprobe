@@ -24,6 +24,7 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
 
     /** Joins the mission, creating it first if the server has none by this name. */
     fun join() {
+        if (joined) return
         val get = call("GET", path)
         when (get.code) {
             200 -> Unit
@@ -100,19 +101,28 @@ class MissionSender(private val link: CotSender, private val mission: TakMission
     @Volatile var missionError: String? = null
         private set
     private var pausedUntil = 0L
+    private val added = mutableSetOf<String>()
 
     override fun send(xml: String): Boolean {
+        val m = mission
+        // Join before sending: the server delivers a point to the mission's devices only when the sender has joined.
+        if (m != null && now() >= pausedUntil) attempt { m.join() }
         if (!link.send(xml)) return false
-        val m = mission ?: return true
+        m ?: return true
         val uid = UID.find(xml)?.groupValues?.get(1) ?: return true
-        if (now() < pausedUntil) return true
+        // A Live Marker keeps its uid as it moves: adding it once keeps it in the mission.
+        if (uid in added || now() < pausedUntil) return true
+        attempt { m.add(listOf(uid)); added += uid }
+        return true
+    }
+
+    private fun attempt(work: () -> Unit) {
         try {
-            m.add(listOf(uid)); missionError = null
+            work(); missionError = null
         } catch (e: Exception) {
             missionError = (e as? TakSetupException)?.message ?: e.javaClass.simpleName
             pausedUntil = now() + RETRY_MS
         }
-        return true
     }
 
     companion object {
