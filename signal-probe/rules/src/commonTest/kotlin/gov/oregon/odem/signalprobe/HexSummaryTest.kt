@@ -37,6 +37,14 @@ class HexSummaryTest {
         assertEquals("Fair, -105 dBm", HexSummary.look(s.median, LinkType.CELL).second)
     }
 
+    @Test fun satelliteHexesAreShadedByLevelAndCyanWithoutOne() {   // issue #15
+        assertEquals("#7FA8E0", HexSummary.look(0, LinkType.SATELLITE).first)
+        assertEquals("#1A3A8F" to "Satellite level 4 of 4 (great)", HexSummary.look(4, LinkType.SATELLITE))
+        assertEquals("#00E5FF" to "No satellite level reported", HexSummary.look(null, LinkType.SATELLITE))
+        assertEquals("#9E9E9E", HexSummary.look(null, LinkType.CELL).first)   // cellular hexes unchanged
+        assertEquals((0..4).map { MapStyle.satelliteHex(it) }.toSet().size, 5)
+    }
+
     @Test fun noServiceCountsAsTheWorstValue() {
         val ticks = (0 until 3).map { tick("2026-12-04T18:00:0$it.000Z", "A", -85) } +
             (3 until 6).map { tick("2026-12-04T18:00:0$it.000Z", "A", null, noService = true) }
