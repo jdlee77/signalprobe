@@ -17,6 +17,12 @@ import java.security.MessageDigest
 object UpdateInstaller {
     private const val ACTION_STATUS = "gov.oregon.odem.signalprobe.UPDATE_STATUS"
 
+    /**
+     * Why the last install attempt stopped, in Android's words, for the app to show when it is next on
+     * screen with a way to install from the Releases page instead. Cleared once shown.
+     */
+    @Volatile var lastFailure: String? = null
+
     /** Why a downloaded file can't update this app, in plain words, or null when it can. */
     fun problem(ctx: Context, apk: File): String? {
         val pm = ctx.packageManager
@@ -58,11 +64,22 @@ object UpdateInstaller {
                 PackageInstaller.STATUS_PENDING_USER_ACTION ->
                     confirmIntent(intent)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 PackageInstaller.STATUS_SUCCESS -> Unit   // Android restarts the app as the new version
-                PackageInstaller.STATUS_FAILURE_ABORTED -> Toast.makeText(ctx, "Update cancelled.", Toast.LENGTH_SHORT).show()
-                PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                    Toast.makeText(ctx, "Android could not install the update over this copy (signed with a different key?).", Toast.LENGTH_LONG).show()
-                PackageInstaller.STATUS_FAILURE_STORAGE -> Toast.makeText(ctx, "Not enough storage to install the update.", Toast.LENGTH_LONG).show()
-                else -> Toast.makeText(ctx, "The update did not install: " + (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason"), Toast.LENGTH_LONG).show()
+                else -> {
+                    // Android's own words say what stopped it: the person, Play Protect, or a phone setting.
+                    val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                    val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.takeIf { it.isNotBlank() } ?: "no reason given"
+                    val what = when (status) {
+                        PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled"
+                        PackageInstaller.STATUS_FAILURE_BLOCKED -> "The phone blocked the update"
+                        PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                            "Android could not install the update over this copy"
+                        PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough storage to install the update"
+                        else -> "The update did not install"
+                    }
+                    val msg = "$what (Android says: $why, code $status)."
+                    lastFailure = msg
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

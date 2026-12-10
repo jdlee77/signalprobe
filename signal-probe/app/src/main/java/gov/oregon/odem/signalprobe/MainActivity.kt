@@ -164,6 +164,14 @@ class MainActivity : Activity() {
         if (!ProbeState.running) Thread { DriveSync.sendPending(applicationContext) }.start()
         // A newer test build on the Releases page is offered once a day at most, never during a drive.
         if (!ProbeState.running && System.currentTimeMillis() - prefs.getLong("updateCheckedAt", 0) > Updates.AUTO_CHECK_MS) checkForUpdate(quiet = true)
+        UpdateInstaller.lastFailure?.let { msg ->
+            UpdateInstaller.lastFailure = null
+            AlertDialog.Builder(this).setTitle("Update not installed")
+                .setMessage("$msg\n\nYou can install it yourself instead: open the Releases page, download the .apk under the newest " +
+                    "release, and open it. Your drives and settings stay.")
+                .setPositiveButton("Open Releases page") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.RELEASES_PAGE))) }
+                .setNegativeButton("Close", null).show()
+        }
         applyKeepScreenOn()
         shownRunning = null
         ui.post(refresh)
