@@ -8,6 +8,9 @@ object TestPointReport {
      */
     data class Mission(val created: Boolean, val error: String?, val channels: List<String> = emptyList())
 
+    /** True when the TAK setup works end to end: the server kept the connection and the point is in the mission. */
+    fun success(check: TakLink.Check, joined: Mission?): Boolean = check.stayedOpen && joined != null && joined.error == null
+
     fun text(check: TakLink.Check, mission: String, locationAgeMin: Long, joined: Mission? = null): String = buildString {
         if (!check.stayedOpen) {
             append("The phone reached the server, but the server closed the connection right after the test point. ")

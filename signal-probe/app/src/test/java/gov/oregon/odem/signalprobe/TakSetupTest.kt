@@ -158,6 +158,11 @@ class TakSetupTest {
         val added = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = true, error = null))
         assertTrue(added.contains("had no Drive Test mission, so this phone created it"))
         assertTrue(added.contains("open Data Sync, join Drive Test"))
+        // The Success banner shows only when the point is in the mission.
+        assertTrue(TestPointReport.success(ok, TestPointReport.Mission(created = false, error = null)))
+        assertFalse(TestPointReport.success(ok, TestPointReport.Mission(created = false, error = "Nope.")))
+        assertFalse(TestPointReport.success(ok, null))
+        assertFalse(TestPointReport.success(ok.copy(stayedOpen = false), TestPointReport.Mission(created = false, error = null)))
         val refused = TestPointReport.text(ok, "Drive Test", 0, TestPointReport.Mission(created = false, error = "Nope."))
         assertTrue(refused.contains("was not added to the Drive Test mission: Nope."))
     }

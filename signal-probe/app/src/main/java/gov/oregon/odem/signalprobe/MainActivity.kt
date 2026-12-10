@@ -909,9 +909,18 @@ class MainActivity : Activity() {
             } else null
             check to joined
         }) { (check, joined) ->
-            AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
-                .setMessage(TestPointReport.text(check, mission, ageMin, joined))
-                .setPositiveButton("OK", null).show()
+            val details = TestPointReport.text(check, mission, ageMin, joined)
+            if (TestPointReport.success(check, joined)) {
+                // Everything worked: the server took the point and it's in the mission.
+                val where = "Test point added to the $mission mission" +
+                    (joined?.channels?.takeIf { it.isNotEmpty() }?.let { " in channel ${it.joinToString(", ")}" } ?: "") + "."
+                AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(Celebration.view(this@MainActivity, where, details)) })
+                    .setPositiveButton("OK", null).show()
+            } else {
+                AlertDialog.Builder(this).setTitle(if (check.stayedOpen) "Test point sent" else "The server hung up")
+                    .setMessage(details)
+                    .setPositiveButton("OK", null).show()
+            }
         }
     }
 
