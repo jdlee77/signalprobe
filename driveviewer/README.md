@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Version | 0.9.3 |
-| Built | Dec 7, 2026, from `main` at a3b8706 plus the 0.9.3 change (the Signal Probe icon in the browser tab) |
+| Version | 0.11.1 |
+| Built | Dec 10, 2026, from `main` at 2cb106d |
 | Checked | the viewer's smoke and hex-map tests passed on this build |
 
 To download it from GitHub, open `DriveViewer.html` here and use **Download raw file** (the arrow button above the file).

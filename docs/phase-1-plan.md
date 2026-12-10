@@ -1,12 +1,14 @@
-# Phase 1 Build Plan — Phone App + ArcGIS Layer
+# Phase 1 Build Plan — Phone App, Viewer and TAK Live Feed
 
 Terms in **bold** are defined in `CONTEXT.md`. Decisions behind the design are in `docs/adr/`.
 
 ## What "done" means for Phase 1
 
-A driver can install the app on a test Android phone, sign in with their ArcGIS account, press Start, pick Radios / Phone Placement / Vehicle, drive with the screen off through dead zones, press Stop, and then:
+**Changed Dec 10, 2026:** automatic upload to ArcGIS Online is dropped from Phase 1 and from release 1.0 (milestones M5 and M6). The TAK Live Feed, the phone's exports and the Drive Test Viewer cover what it was for. See `docs/adr/0011-no-automatic-arcgis-upload.md`.
 
-1. See every **Reading** from that Drive as colored points in ArcGIS Online, with a pop-up listing all its values — uploaded automatically once back in coverage.
+A driver can install the app on a test Android phone, press Start, pick Radios / Phone Placement, drive with the screen off through dead zones, press Stop, and then:
+
+1. See every **Reading** from that Drive as colored points: live on the TAK map during the Drive (when the Live Feed is on), and the whole Drive in the Drive Test Viewer and as a TAK package posted to the mission at Stop, each point with a pop-up listing its values.
 2. Export that Drive as a GeoJSON file from the phone (even offline) and drop it into CalTopo with the same colors.
 3. Nothing is lost if the phone is in a dead zone for an hour, the app is swiped away, or the battery saver kicks in.
 
@@ -72,7 +74,7 @@ Each milestone ends with something you can hold in your hand and test. You don't
 
 **Checkpoint:** import into CalTopo. Points appear in the right colors, and clicking one shows all values.
 
-### M5 — ArcGIS connection
+### M5 — ArcGIS connection (dropped Dec 10, 2026; see ADR 0011)
 
 - Sign in with ArcGIS named accounts (sign-in is remembered, and works offline after the first time).
 - **Upload queue:** when there's a connection, Readings go up in batches. Each Reading has a permanent unique ID, so a batch that's interrupted and resent never creates duplicates.
@@ -90,7 +92,7 @@ Each milestone ends with something you can hold in your hand and test. You don't
 
 **Checkpoint:** drive through a dead zone with the Live Feed on and watch coverage appear in the mission on another ATAK device, followed by one catch-up update.
 
-### M6 — ArcGIS configuration (setup, not code)
+### M6 — ArcGIS configuration (dropped Dec 10, 2026; see ADR 0011)
 
 - **Readings** layer (points), **Drives** table, **Vehicles** table, all shared only to the internal group.
 - Symbols drawn from the stored Color Band, so ArcGIS and CalTopo colors always match.
