@@ -4,6 +4,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * The export files for a Drive's Map Layers, made the same way by the app and the Drive Test Viewer:
@@ -92,6 +94,16 @@ object DriveExports {
             sb.append("""<Icon><href>${iconPath(s.icon)}</href></Icon></IconStyle>""")
             sb.append("""<LabelStyle><scale>0</scale></LabelStyle></Style>""").append('\n')
         }
+        // The Coverage Line (TAK files only): one colored line per stretch, before the dots.
+        layer.lines.map { it.hex }.distinct().forEach { hex ->
+            sb.append("<Style id=\"").append(lineStyleId(hex)).append("\"><LineStyle><color>").append(kmlColor(hex))
+                .append("</color><width>").append(LINE_WIDTH).append("</width></LineStyle></Style>\n")
+        }
+        if (layer.lines.isNotEmpty()) {
+            sb.append("<Folder><name>").append(esc("Coverage line (${layer.lines.size})")).append("</name>\n")
+            layer.lines.forEach { line(sb, layer, it) }
+            sb.append("</Folder>\n")
+        }
         for (group in order + (byGroup.keys - order.toSet())) {
             val points = byGroup[group] ?: continue
             sb.append("<Folder><name>").append(esc("$group (${points.size})")).append("</name>\n")
@@ -125,6 +137,48 @@ object DriveExports {
         sb.append("<Point><coordinates>").append(lon).append(',').append(lat).append("</coordinates></Point>")
         sb.append("</Placemark>\n")
     }
+
+    /** Line width in pixels: wide enough to read over a road on ATAK's maps. */
+    private const val LINE_WIDTH = 5
+
+    private fun lineStyleId(hex: String) = "line-" + hex.removePrefix("#").lowercase()
+
+    /** KML colors are aabbggrr. */
+    fun kmlColor(hex: String): String {
+        val h = hex.removePrefix("#").lowercase()
+        return "ff" + h.substring(4, 6) + h.substring(2, 4) + h.substring(0, 2)
+    }
+
+    /** "1.2 km" or "350 m". */
+    fun distance(m: Double): String {
+        if (m < 1000) return "${(m / 10).roundToInt() * 10} m"
+        val tenths = (m / 100).roundToInt()   // whole numbers, so the phone and the viewer write the same text
+        return "${tenths / 10}.${tenths % 10} km"
+    }
+
+    /** "22:50:49" from an ISO time, or "". */
+    private fun clock(t: String?) = t?.substringAfter('T')?.take(8) ?: ""
+
+    private fun line(sb: StringBuilder, layer: MapPoints.Layer, s: MapPoints.Stretch) {
+        sb.append("<Placemark>")
+        // No <name>, as for dots: ATAK would write it along the line.
+        val details = listOf("${s.label} · ${distance(s.lengthM)}", layer.title,
+            if (s.start != null) "From ${s.start.substringBefore('T')} ${clock(s.start)} to ${clock(s.end)} UTC" else "")
+            .filter { it.isNotEmpty() }.joinToString("\n")
+        sb.append("<description>").append(esc(details.replace("\n", "<br/>"))).append("</description>")
+        if (s.start != null && s.end != null) sb.append("<TimeSpan><begin>").append(esc(s.start)).append("</begin><end>").append(esc(s.end)).append("</end></TimeSpan>")
+        sb.append("<styleUrl>#").append(lineStyleId(s.hex)).append("</styleUrl>")
+        sb.append("<ExtendedData>")
+        for ((k, v) in listOf("coverage" to s.label, "lengthM" to s.lengthM.roundToInt().toString(), "start" to (s.start ?: ""),
+            "end" to (s.end ?: ""), "layer" to layer.title))
+            sb.append("<Data name=\"").append(k).append("\"><value>").append(esc(v)).append("</value></Data>")
+        sb.append("</ExtendedData>")
+        sb.append("<LineString><tessellate>1</tessellate><coordinates>")
+        s.lonLat.joinTo(sb, " ") { (lon, lat) -> "${round6(lon)},${round6(lat)}" }
+        sb.append("</coordinates></LineString></Placemark>\n")
+    }
+
+    private fun round6(d: Double): String = decimal((d * 1_000_000).roundToLong() / 1_000_000.0)
 
     /** @param contents pairs of (path inside the zip, display name) */
     fun manifest(uid: String, name: String, contents: List<Pair<String, String>>): String = buildString {

@@ -24,7 +24,7 @@ class KmzExportTest {
         val run = tmp.newFolder("20261203-190000")
         java.io.File(run, "ticks.jsonl").writeText(listOf(
             tick(0, "AT&T", 0, -85),   // strong
-            tick(1, "AT&T", 0, -120),  // degraded: red, same size (kept: TAK Spacing keeps where red starts)
+            tick(1, "AT&T", 0, -120),  // degraded: red, same size (kept: the TAK files keep a dot where red starts)
             tick(2, "AT&T", 1, null),  // no service
             tick(3, "AT&T", 0, -84),   // strong
         ).joinToString("\n"))
@@ -47,17 +47,23 @@ class KmzExportTest {
             val folderNames = (0 until folders.length).map {
                 (folders.item(it) as Element).getElementsByTagName("name").item(0).textContent
             }
-            assertEquals(listOf("No service (1)", "Degraded (< -115 dBm) (1)", "Strong (> -90 dBm) (2)"), folderNames)
+            assertEquals(listOf("Coverage line (3)", "No service (1)", "Degraded (< -115 dBm) (1)", "Strong (> -90 dBm) (2)"), folderNames)
 
             // Every dot is the same size; color tells the coverage.
             val scales = doc.getElementsByTagName("Style").let { s ->
-                (0 until s.length).associate { val e = s.item(it) as Element
-                    e.getAttribute("id") to e.getElementsByTagName("scale").item(0).textContent.toDouble() }
+                (0 until s.length).map { s.item(it) as Element }.filter { it.getElementsByTagName("scale").length > 0 }
+                    .associate { e -> e.getAttribute("id") to e.getElementsByTagName("scale").item(0).textContent.toDouble() }
             }
             assertEquals(1.0, scales["dot-00a651-x100"])
             assertEquals(1.0, scales["dot-e00000-x100"])
 
-            val pm = doc.getElementsByTagName("Placemark").item(0) as Element
+            // The first dot (after the coverage line's placemarks).
+            val pm = doc.getElementsByTagName("Placemark").let { all -> (0 until all.length).map { all.item(it) as Element }
+                .first { it.getElementsByTagName("Point").length > 0 } }
+            // The coverage line: one colored line per stretch, in KML's aabbggrr colors.
+            val lineStyles = doc.getElementsByTagName("LineStyle")
+            assertEquals(setOf("ff51a600", "ff0000e0", "ff000000"), (0 until lineStyles.length)
+                .map { (lineStyles.item(it) as Element).getElementsByTagName("color").item(0).textContent }.toSet())
             // No name, so no text is drawn by the dot; the title leads the tap details.
             assertEquals(0, pm.getElementsByTagName("name").length)
             assertTrue(pm.getElementsByTagName("description").item(0).textContent.startsWith("No Service AT&T<br/>"))

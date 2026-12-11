@@ -12,7 +12,7 @@ object TakPackageExport {
 
     fun packageUid(runDir: File): String = DriveNames.packageUid(runDir.name)
 
-    /** TAK Spacing (500 m, 250 m in dead zones), so a whole drive stays light on ATAK maps. */
+    /** The Coverage Line with dots only at its edges, so a whole drive stays light on ATAK maps. */
     fun export(runDir: File, outDir: File): GeoJsonExport.Result {
         val c = GeoJsonExport.collect(runDir, MapPoints.Spacing.TAK)
         val speed = GeoJsonExport.speedLayers(runDir)

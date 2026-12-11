@@ -50,6 +50,8 @@ data class Symbol(
 
 object MapStyle {
     const val SATELLITE_HEX = "#1A3A8F"
+    /** A Satellite layer's Coverage Line: light blue, so it shows inside a black No Service line and on imagery. */
+    const val SATELLITE_LINE_HEX = "#4FA3FF"
 
     /**
      * Satellite hexes (issue #15): medium blue for level 0 (connected, no signal) to dark blue for 4,

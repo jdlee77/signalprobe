@@ -9,7 +9,7 @@ import java.io.File
  */
 object KmzExport {
 
-    /** The KMZ is for ATAK and Google Earth maps, so it uses TAK Spacing (500 m, 250 m in dead zones). */
+    /** The KMZ is for ATAK and Google Earth maps, so it draws the Coverage Line with dots only at its edges. */
     fun export(runDir: File, outDir: File): GeoJsonExport.Result =
         exportCollected(runDir, GeoJsonExport.collect(runDir, MapPoints.Spacing.TAK), outDir)
 

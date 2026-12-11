@@ -44,7 +44,7 @@ object MapPoints {
      * @param groups the folders inside the layer, in order, when not the Link Type's
      */
     class Layer(val slot: Int, val carrier: String, val link: LinkType, val points: List<Point>,
-                val name: String? = null, val groups: List<String>? = null) {
+                val name: String? = null, val groups: List<String>? = null, val lines: List<Stretch> = emptyList()) {
         /** "SIM 1 T-Mobile · Cell" */
         val title get() = "SIM ${slot + 1} $carrier · ${name ?: link.label}"
     }
@@ -52,19 +52,29 @@ object MapPoints {
     class Collected(val layers: List<Layer>, val skippedNoGps: Int)
 
     /**
-     * How far apart a Map Layer's dots are kept (CONTEXT.md: TAK Spacing).
-     * @param meters distance between dots in coverage
-     * @param deadZoneMeters distance between dots in a dead zone (No Service or Emergency only)
-     * @param everyChange true: also a dot at every change of color or size. false: only where coverage
-     *   drops out or comes back, where it enters or leaves Degraded, and where a layer starts and ends
-     *   (a satellite link coming and going, the end of the drive).
+     * One stretch of a Coverage Line (CONTEXT.md): road driven with one coverage color, drawn as one line.
+     * @param hex the line's color: the Color Band's, or [MapStyle.SATELLITE_LINE_HEX] on a Satellite layer
+     * @param label the coverage in words, e.g. "Fair (-90 to -105 dBm)"
+     * @param lonLat the line's corners, longitude then latitude
+     * @param start the first second's time, [end] the last's
      */
-    data class Spacing(val meters: Double, val deadZoneMeters: Double, val everyChange: Boolean) {
+    class Stretch(val hex: String, val label: String, val lonLat: List<Pair<Double, Double>>, val lengthM: Double,
+                  val start: String?, val end: String?)
+
+    /**
+     * How a Map Layer is thinned.
+     * @param meters distance between dots
+     * @param everyChange true: also a dot at every change of color or size. false: dots only where coverage
+     *   drops out or comes back (No Service or Emergency only), where it enters or leaves Degraded, and
+     *   where a layer starts and ends (a satellite link coming and going, the start and end of the Drive).
+     * @param line also draw the layer as a Coverage Line ([Layer.lines])
+     */
+    data class Spacing(val meters: Double, val everyChange: Boolean, val line: Boolean) {
         companion object {
-            /** GeoJSON for CalTopo and the viewer's map: every 50 m and every change. */
-            val DETAILED = Spacing(50.0, 50.0, everyChange = true)
-            /** The KMZ and TAK data package, for ATAK maps: 500 m, 250 m in dead zones, edges only. */
-            val TAK = Spacing(500.0, 250.0, everyChange = false)
+            /** GeoJSON for CalTopo and the viewer's map: a dot every 50 m and at every change. */
+            val DETAILED = Spacing(50.0, everyChange = true, line = false)
+            /** The KMZ and TAK data package, for ATAK maps: the Coverage Line, with dots only at its edges. */
+            val TAK = Spacing(Double.POSITIVE_INFINITY, everyChange = false, line = true)
         }
     }
 
@@ -85,9 +95,11 @@ object MapPoints {
         var skippedNoGps = 0
         for (tick in ticks) {
             val loc = tick.obj("location")
-            if (loc == null || (loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS) { skippedNoGps++; continue }
-            val lat = loc.double("lat") ?: continue
-            val lon = loc.double("lon") ?: continue
+            if (loc == null || (loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS || loc.double("lat") == null || loc.double("lon") == null) {
+                skippedNoGps++; layers.values.forEach { it.noGps() }; continue
+            }
+            val lat = loc.double("lat")!!
+            val lon = loc.double("lon")!!
             val offered = mutableSetOf<Pair<Int, LinkType>>()
             for (sp in tickPoints(tick, drive, homePlmn)) {
                 val key = sp.slot to sp.point.link
@@ -98,7 +110,7 @@ object MapPoints {
         }
         layers.values.forEach { it.finish() }
         val ordered = layers.values.sortedWith(compareBy({ it.slot }, { it.link.ordinal }))
-        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points) }, skippedNoGps)
+        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points, lines = it.stretches()) }, skippedNoGps)
     }
 
     /** One ticks.jsonl line, or null if it is not a JSON object (e.g. cut off when the phone died). */
@@ -172,20 +184,32 @@ object MapPoints {
             val look = p.symbol
             fun moved(m: Double) = lastLat.isNaN() || metersBetween(lastLat, lastLon, lat, lon) >= m
             val keep = if (spacing.everyChange) moved(spacing.meters) || look.icon != lastLook?.icon || look.scale != lastLook?.scale
-            else restart || moved(if (deadZone(look)) spacing.deadZoneMeters else spacing.meters) || edge(lastLook, look)
+            else restart || moved(spacing.meters) || edge(lastLook, look)
             restart = false
             if (keep) { points += p; lastLat = lat; lastLon = lon; lastLook = look }
             newest = p; newestKept = keep
+            if (spacing.line) line.offer(p, lat, lon, gpsMissed > LINE_GAP_S)
+            gpsMissed = 0
         }
 
         /** The layer had no point this second (a satellite link ended): mark where, and start again at its next point. */
-        fun pause() { if (!spacing.everyChange) { finish(); restart = true } }
+        fun pause() {
+            if (spacing.everyChange) return
+            finish(); restart = true; line.close(gap = true)
+        }
+
+        /** A second with no usable GPS fix: after [LINE_GAP_S] of them the line is broken, not drawn across. */
+        fun noGps() { gpsMissed++ }
+        private var gpsMissed = 0
 
         /** The end of the drive or of a stretch: its last point, if it wasn't kept. */
         fun finish() {
             if (spacing.everyChange) return
             newest?.takeIf { !newestKept }?.let { points += it; newestKept = true }
         }
+
+        private val line = LineBuilder(link)
+        fun stretches(): List<Stretch> = if (spacing.line) line.finish() else emptyList()
 
         companion object {
             private val DEAD = setOf(Band.BLACK.hex, Band.PURPLE.hex)
@@ -194,9 +218,79 @@ object MapPoints {
             /** No Service or Emergency only. Satellite rings never are. */
             fun deadZone(s: Symbol) = s.icon.shape != Shape.RING && s.icon.hex in DEAD
 
+            /** Seconds without GPS, or meters between two seconds, past which the Coverage Line breaks. */
+            const val LINE_GAP_S = 30
+            const val LINE_GAP_M = 400.0
+
             /** Coverage dropping out or coming back, or entering or leaving Degraded. */
             fun edge(a: Symbol?, b: Symbol) = a != null && a.icon.shape != Shape.RING && b.icon.shape != Shape.RING &&
                 a.icon.hex != b.icon.hex && (a.icon.hex in WATCHED || b.icon.hex in WATCHED)
+        }
+    }
+
+    /**
+     * Builds one layer's Coverage Line: a new stretch at every change of color, broken (not joined) at a
+     * GPS gap or where a satellite link ended. Then green, yellow and orange stretches under
+     * [MERGE_UNDER_M] join the stretch before them, so a signal flickering between them doesn't stripe
+     * the road; red, purple and black stretches are never merged, however short.
+     */
+    private class LineBuilder(val link: LinkType) {
+        private class Run(val hex: String, val label: String, val gapBefore: Boolean, val start: String?) {
+            val lonLat = mutableListOf<Pair<Double, Double>>()
+            var lengthM = 0.0
+            var end: String? = start
+            var lastLat = Double.NaN; var lastLon = Double.NaN
+        }
+        private val runs = mutableListOf<Run>()
+        private var open: Run? = null
+        private var gapNext = false
+
+        fun offer(p: Point, lat: Double, lon: Double, gpsGap: Boolean) {
+            val hex = if (link == LinkType.SATELLITE) MapStyle.SATELLITE_LINE_HEX else p.symbol.icon.hex
+            val label = if (link == LinkType.SATELLITE) "Satellite link" else p.symbol.group
+            val time = (p.properties["time"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+            var r = open
+            val jump = r != null && metersBetween(r.lastLat, r.lastLon, lat, lon) > LayerBuilder.LINE_GAP_M
+            if (r != null && (gpsGap || jump)) { close(gap = true); r = null }
+            if (r == null || r.hex != hex) {
+                val prev = r
+                val next = Run(hex, label, gapNext, time)
+                gapNext = false
+                // A new color starts where the last one ended, so the line has no break between them.
+                if (prev != null) { if (prev.lonLat.last() != (prev.lastLon to prev.lastLat)) prev.lonLat += prev.lastLon to prev.lastLat; next.lonLat += prev.lastLon to prev.lastLat; next.lastLat = prev.lastLat; next.lastLon = prev.lastLon }
+                prev?.let { runs += it }
+                open = next; r = next
+            }
+            if (!r.lastLat.isNaN()) r.lengthM += metersBetween(r.lastLat, r.lastLon, lat, lon)
+            // Corners every 20 m keep the road's shape without a coordinate every second.
+            if (r.lonLat.isEmpty() || r.lastLat.isNaN() || metersBetween(r.lonLat.last().second, r.lonLat.last().first, lat, lon) >= 20.0) r.lonLat += lon to lat
+            r.lastLat = lat; r.lastLon = lon; r.end = time
+        }
+
+        /** Ends the stretch being drawn; with [gap], the next one starts apart from it. */
+        fun close(gap: Boolean) {
+            val r = open ?: run { if (gap && runs.isNotEmpty()) gapNext = true; return }
+            if (r.lonLat.last() != (r.lastLon to r.lastLat)) r.lonLat += r.lastLon to r.lastLat
+            runs += r; open = null
+            if (gap) gapNext = true
+        }
+
+        fun finish(): List<Stretch> {
+            close(gap = false)
+            val merged = mutableListOf<Run>()
+            for (r in runs) {
+                val prev = merged.lastOrNull()
+                if (prev != null && !r.gapBefore && (r.lengthM < MERGE_UNDER_M && r.hex !in KEEP && prev.hex !in KEEP || prev.hex == r.hex)) {
+                    prev.lonLat += r.lonLat.drop(1); prev.lengthM += r.lengthM; prev.end = r.end
+                } else merged += r
+            }
+            return merged.filter { it.lonLat.size >= 2 }.map { Stretch(it.hex, it.label, it.lonLat.toList(), it.lengthM, it.start, it.end) }
+        }
+
+        companion object {
+            const val MERGE_UNDER_M = 150.0
+            /** Never merged into a neighbor: dead zones and Degraded. */
+            val KEEP = setOf(Band.BLACK.hex, Band.PURPLE.hex, Band.RED.hex)
         }
     }
 

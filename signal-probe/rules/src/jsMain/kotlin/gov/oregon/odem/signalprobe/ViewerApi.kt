@@ -32,7 +32,7 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     private val homePlmn = MapPoints.homePlmns(deviceJson)
     private val ticks: List<JsonObject> = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()
     private val collected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn) }
-    /** The KMZ and TAK package use TAK Spacing, as on the phone. */
+    /** The KMZ and TAK package draw the Coverage Line, as on the phone. */
     private val takCollected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn, MapPoints.Spacing.TAK) }
 
     private var speed = SpeedPoints.Collected(emptyList(), 0, 0)
