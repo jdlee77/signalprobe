@@ -58,7 +58,7 @@ Hexes driven in only one period are faint, and can be hidden. Low Confidence in 
 
 Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
 
-**Exports** are the same files the phone makes, Speed Test Layers included: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
+**Exports** are the same files the phone makes, Speed Test Layers included: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. The KMZ and TAK package use TAK Spacing (0.12.0): a dot every 500 m, 250 m in dead zones, plus every coverage edge, as on the phone; the GeoJSON keeps a dot every 50 m. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 
 ## Sample data (made up)
 

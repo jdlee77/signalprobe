@@ -25,8 +25,8 @@ import kotlin.math.sqrt
  * While a SIM is connected through satellite, its Cell layer records No Service at that spot and the
  * reading goes to the SIM's Satellite layer instead.
  *
- * To keep a map responsive, [collect] keeps a point only when the phone has moved minSpacingM since
- * the layer's last point, or the point's color or strength changed. Dead zone edges are never thinned.
+ * To keep a map responsive, [collect] thins each layer by a [Spacing]: [Spacing.DETAILED] (GeoJSON, the
+ * viewer's map) or [Spacing.TAK] (the KMZ and TAK data package). Dead zone edges are never thinned.
  */
 object MapPoints {
 
@@ -51,6 +51,23 @@ object MapPoints {
 
     class Collected(val layers: List<Layer>, val skippedNoGps: Int)
 
+    /**
+     * How far apart a Map Layer's dots are kept (CONTEXT.md: TAK Spacing).
+     * @param meters distance between dots in coverage
+     * @param deadZoneMeters distance between dots in a dead zone (No Service or Emergency only)
+     * @param everyChange true: also a dot at every change of color or size. false: only where coverage
+     *   drops out or comes back, where it enters or leaves Degraded, and where a layer starts and ends
+     *   (a satellite link coming and going, the end of the drive).
+     */
+    data class Spacing(val meters: Double, val deadZoneMeters: Double, val everyChange: Boolean) {
+        companion object {
+            /** GeoJSON for CalTopo and the viewer's map: every 50 m and every change. */
+            val DETAILED = Spacing(50.0, 50.0, everyChange = true)
+            /** The KMZ and TAK data package, for ATAK maps: 500 m, 250 m in dead zones, edges only. */
+            val TAK = Spacing(500.0, 250.0, everyChange = false)
+        }
+    }
+
     /** GPS fixes older than this are not used. */
     const val MAX_GPS_AGE_MS = 10_000L
 
@@ -59,11 +76,11 @@ object MapPoints {
      * @param drive the Drive's display name, shown in each point's pop-up
      * @param homePlmn each SIM's home network code by slot, from [homePlmns]
      */
-    fun collect(lines: Sequence<String>, drive: String, homePlmn: Map<Int, String>, minSpacingM: Double = 50.0): Collected =
-        collectTicks(lines.mapNotNull { parse(it) }, drive, homePlmn, minSpacingM)
+    fun collect(lines: Sequence<String>, drive: String, homePlmn: Map<Int, String>, spacing: Spacing = Spacing.DETAILED): Collected =
+        collectTicks(lines.mapNotNull { parse(it) }, drive, homePlmn, spacing)
 
     /** [collect] for seconds already read. */
-    fun collectTicks(ticks: Sequence<JsonObject>, drive: String, homePlmn: Map<Int, String>, minSpacingM: Double = 50.0): Collected {
+    fun collectTicks(ticks: Sequence<JsonObject>, drive: String, homePlmn: Map<Int, String>, spacing: Spacing = Spacing.DETAILED): Collected {
         val layers = linkedMapOf<Pair<Int, LinkType>, LayerBuilder>()
         var skippedNoGps = 0
         for (tick in ticks) {
@@ -71,11 +88,15 @@ object MapPoints {
             if (loc == null || (loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS) { skippedNoGps++; continue }
             val lat = loc.double("lat") ?: continue
             val lon = loc.double("lon") ?: continue
+            val offered = mutableSetOf<Pair<Int, LinkType>>()
             for (sp in tickPoints(tick, drive, homePlmn)) {
-                layers.getOrPut(sp.slot to sp.point.link) { LayerBuilder(sp.slot, sp.carrier, sp.point.link) }
-                    .offer(sp.point, lat, lon, minSpacingM)
+                val key = sp.slot to sp.point.link
+                layers.getOrPut(key) { LayerBuilder(sp.slot, sp.carrier, sp.point.link, spacing) }.offer(sp.point, lat, lon)
+                offered += key
             }
+            for ((key, layer) in layers) if (key !in offered) layer.pause()
         }
+        layers.values.forEach { it.finish() }
         val ordered = layers.values.sortedWith(compareBy({ it.slot }, { it.link.ordinal }))
         return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points) }, skippedNoGps)
     }
@@ -137,18 +158,45 @@ object MapPoints {
         return if (Satellite.nameMatch(name) != null && home != Network.OTHER) home.label else name
     }
 
-    private class LayerBuilder(val slot: Int, val carrier: String, val link: LinkType) {
+    private class LayerBuilder(val slot: Int, val carrier: String, val link: LinkType, val spacing: Spacing) {
         val points = mutableListOf<Point>()
         private var lastLat = Double.NaN
         private var lastLon = Double.NaN
         private var lastLook: Symbol? = null
+        /** The newest point offered, and whether it was kept: the end of a stretch. */
+        private var newest: Point? = null
+        private var newestKept = false
+        private var restart = false
 
-        fun offer(p: Point, lat: Double, lon: Double, minSpacingM: Double) {
-            val moved = lastLat.isNaN() || metersBetween(lastLat, lastLon, lat, lon) >= minSpacingM
+        fun offer(p: Point, lat: Double, lon: Double) {
             val look = p.symbol
-            if (moved || look.icon != lastLook?.icon || look.scale != lastLook?.scale) {
-                points += p; lastLat = lat; lastLon = lon; lastLook = look
-            }
+            fun moved(m: Double) = lastLat.isNaN() || metersBetween(lastLat, lastLon, lat, lon) >= m
+            val keep = if (spacing.everyChange) moved(spacing.meters) || look.icon != lastLook?.icon || look.scale != lastLook?.scale
+            else restart || moved(if (deadZone(look)) spacing.deadZoneMeters else spacing.meters) || edge(lastLook, look)
+            restart = false
+            if (keep) { points += p; lastLat = lat; lastLon = lon; lastLook = look }
+            newest = p; newestKept = keep
+        }
+
+        /** The layer had no point this second (a satellite link ended): mark where, and start again at its next point. */
+        fun pause() { if (!spacing.everyChange) { finish(); restart = true } }
+
+        /** The end of the drive or of a stretch: its last point, if it wasn't kept. */
+        fun finish() {
+            if (spacing.everyChange) return
+            newest?.takeIf { !newestKept }?.let { points += it; newestKept = true }
+        }
+
+        companion object {
+            private val DEAD = setOf(Band.BLACK.hex, Band.PURPLE.hex)
+            private val WATCHED = DEAD + Band.RED.hex
+
+            /** No Service or Emergency only. Satellite rings never are. */
+            fun deadZone(s: Symbol) = s.icon.shape != Shape.RING && s.icon.hex in DEAD
+
+            /** Coverage dropping out or coming back, or entering or leaving Degraded. */
+            fun edge(a: Symbol?, b: Symbol) = a != null && a.icon.shape != Shape.RING && b.icon.shape != Shape.RING &&
+                a.icon.hex != b.icon.hex && (a.icon.hex in WATCHED || b.icon.hex in WATCHED)
         }
     }
 

@@ -32,6 +32,8 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     private val homePlmn = MapPoints.homePlmns(deviceJson)
     private val ticks: List<JsonObject> = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()
     private val collected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn) }
+    /** The KMZ and TAK package use TAK Spacing, as on the phone. */
+    private val takCollected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn, MapPoints.Spacing.TAK) }
 
     private var speed = SpeedPoints.Collected(emptyList(), 0, 0)
 
@@ -183,10 +185,10 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     fun geoJsonZip(): ByteArray = zipOf(DriveExports.geoJson(collected, label, runName, speed.layers))
 
     /** A zip of the KMZ files the app would export. */
-    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(collected, label, runName, speed.layers))
+    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(takCollected, label, runName, speed.layers))
 
     /** The TAK data package the app would export (same package id), or null with no map points. */
-    fun takPackage(): ByteArray? = DriveExports.takPackage(collected, label, runName, speed.layers)?.bytes
+    fun takPackage(): ByteArray? = DriveExports.takPackage(takCollected, label, runName, speed.layers)?.bytes
 
     private fun zipOf(files: List<DriveExports.ExportFile>): ByteArray =
         ZipWriter().apply { files.forEach { add(it.name, it.bytes) } }.finish()

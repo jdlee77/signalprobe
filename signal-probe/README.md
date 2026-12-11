@@ -65,7 +65,7 @@ Each drive is split into **map layers**: one per SIM, plus a separate **Satellit
 - **Shape = which layer:** SIM 1 is a dot, SIM 2 a larger diamond behind it, satellite a ring around the dot (a thicker ring means a stronger satellite signal).
 - While a SIM is on satellite, its Cell layer shows **No service** there; the satellite reading is in the Satellite layer. Places where satellite was only "available" are not drawn.
 
-A point is kept every 50 m, plus every time its look changes, so dead-zone edges are exact while the map stays light. Each point's pop-up lists the layer, time, coverage, carrier and network, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
+**How many dots (0.21.0).** The GeoJSON keeps a dot every 50 m, plus every time its look changes, for close study in CalTopo. The **KMZ and TAK data package**, the files for ATAK maps, keep a dot every **500 m**, or every **250 m in a dead zone** (no service or emergency only), plus a dot exactly where coverage drops out or comes back, where it turns red (Degraded) and back, and where a satellite link starts and ends. On the first real drive (70 min), the TAK package went from 1,179 dots to 173. Each point's pop-up lists the layer, time, coverage, carrier and network, RSRP/RSRQ/SINR, and GPS accuracy. Every value is also a separate field for ArcGIS.
 
 **Speed test layers (0.13).** A drive with speed tests also gets two more layers in every export, one per Speed Profile: "SIM 1 T-Mobile · Speed: Standard" and "SIM 1 T-Mobile · Speed: Video Uplink".
 - Each test is a **square** where it started, colored by its verdict: **green** Pass, **amber** Marginal, **red** Fail, **black** no connection. Spot Tests are drawn larger.

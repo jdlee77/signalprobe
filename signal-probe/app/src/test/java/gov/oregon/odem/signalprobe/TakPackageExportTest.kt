@@ -29,7 +29,7 @@ class TakPackageExportTest {
         val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
         assertEquals(listOf("SignalProbe-20261203-190000-TAK.zip"), r.files.map { it.name })
-        assertEquals(listOf(8), r.pointsPerFile)   // 4 points x 2 SIMs
+        assertEquals(listOf(4), r.pointsPerFile)   // 300 m per SIM, TAK Spacing: its start and end, x 2 SIMs
 
         ZipFile(r.files[0]).use { zip ->
             val manifest = zip.getEntry("MANIFEST/manifest.xml")
@@ -101,7 +101,7 @@ class TakPackageExportTest {
         val out = tmp.newFolder("out")
 
         val tak = TakPackageExport.export(run, out)
-        assertEquals(listOf(8 + 2 + 1), tak.pointsPerFile)
+        assertEquals(listOf(4 + 2 + 1), tak.pointsPerFile)   // TAK Spacing thins signal dots, never speed tests
         ZipFile(tak.files[0]).use { zip ->
             val kmz = zip.entries().toList().map { it.name.substringAfter('/') }.filter { it.endsWith(".kmz") }.sorted()
             assertEquals(listOf(

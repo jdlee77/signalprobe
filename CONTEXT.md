@@ -102,6 +102,10 @@ _Not:_ the place raw Drives go (see Drive Library).
 **Live Feed**
 Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker moving ahead of its Trail Points, with Problem Points where it had trouble. The driver sets the Live Spacing at Start. Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, Trail Points after the time the driver chose, and Problem Points and Catch-up Updates after 12 hours or the trail's time if longer; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.
 
+**TAK Spacing**
+How far apart a Drive's dots are in the files for TAK maps (the KMZ and the TAK data package): one every 500 m, or every 250 m in a Dead Zone (No Service or Emergency only), plus one exactly where coverage drops out or comes back, where it enters or leaves Degraded, and where a Satellite link starts and ends. Changes between Strong, Fair and Weak add no dot. The GeoJSON for CalTopo keeps a dot every 50 m and at every change of look.
+_Not:_ Live Spacing (the Live Feed's Trail Points during a Drive).
+
 **Live Spacing**
 How far the vehicle drives between a Radio's Trail Points: Off, 100 m, 250 m (default), 500 m or 1 km. Distance, not time, so a stopped or slow vehicle doesn't pile Trail Points on one spot. While parked, the Live Marker is still refreshed every 5 minutes so it doesn't fade.
 _Avoid_: Live Feed interval (the earlier, time-based setting)

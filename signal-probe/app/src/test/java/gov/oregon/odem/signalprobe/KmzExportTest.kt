@@ -24,7 +24,7 @@ class KmzExportTest {
         val run = tmp.newFolder("20261203-190000")
         java.io.File(run, "ticks.jsonl").writeText(listOf(
             tick(0, "AT&T", 0, -85),   // strong
-            tick(1, "AT&T", 0, -110),  // weak: orange, same size
+            tick(1, "AT&T", 0, -120),  // degraded: red, same size (kept: TAK Spacing keeps where red starts)
             tick(2, "AT&T", 1, null),  // no service
             tick(3, "AT&T", 0, -84),   // strong
         ).joinToString("\n"))
@@ -37,7 +37,7 @@ class KmzExportTest {
             val names = zip.entries().toList().map { it.name }
             assertEquals("doc.kml", names.first())
             val icons = names.filter { it.startsWith("icons/") }.sorted()
-            assertEquals(listOf("icons/dot-000000.png", "icons/dot-00a651.png", "icons/dot-ff8c00.png"), icons)
+            assertEquals(listOf("icons/dot-000000.png", "icons/dot-00a651.png", "icons/dot-e00000.png"), icons)
 
             // Must parse as XML even though the carrier is "AT&T".
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(zip.getInputStream(zip.getEntry("doc.kml")))
@@ -47,7 +47,7 @@ class KmzExportTest {
             val folderNames = (0 until folders.length).map {
                 (folders.item(it) as Element).getElementsByTagName("name").item(0).textContent
             }
-            assertEquals(listOf("No service (1)", "Weak (-105 to -115 dBm) (1)", "Strong (> -90 dBm) (2)"), folderNames)
+            assertEquals(listOf("No service (1)", "Degraded (< -115 dBm) (1)", "Strong (> -90 dBm) (2)"), folderNames)
 
             // Every dot is the same size; color tells the coverage.
             val scales = doc.getElementsByTagName("Style").let { s ->
@@ -55,7 +55,7 @@ class KmzExportTest {
                     e.getAttribute("id") to e.getElementsByTagName("scale").item(0).textContent.toDouble() }
             }
             assertEquals(1.0, scales["dot-00a651-x100"])
-            assertEquals(1.0, scales["dot-ff8c00-x100"])
+            assertEquals(1.0, scales["dot-e00000-x100"])
 
             val pm = doc.getElementsByTagName("Placemark").item(0) as Element
             // No name, so no text is drawn by the dot; the title leads the tap details.

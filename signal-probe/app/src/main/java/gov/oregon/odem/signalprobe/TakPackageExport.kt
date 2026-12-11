@@ -12,8 +12,9 @@ object TakPackageExport {
 
     fun packageUid(runDir: File): String = DriveNames.packageUid(runDir.name)
 
-    fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): GeoJsonExport.Result {
-        val c = GeoJsonExport.collect(runDir, minSpacingM)
+    /** TAK Spacing (500 m, 250 m in dead zones), so a whole drive stays light on ATAK maps. */
+    fun export(runDir: File, outDir: File): GeoJsonExport.Result {
+        val c = GeoJsonExport.collect(runDir, MapPoints.Spacing.TAK)
         val speed = GeoJsonExport.speedLayers(runDir)
         val pkg = DriveExports.takPackage(c.shared, RunMeta.load(runDir).name, runDir.name, speed)
             ?: return GeoJsonExport.Result(emptyList(), emptyList(), c.skippedNoGps)

@@ -36,8 +36,8 @@ object GeoJsonExport {
         val skippedNoGps get() = shared.skippedNoGps
     }
 
-    fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
-        val c = collect(runDir, minSpacingM)
+    fun export(runDir: File, outDir: File): Result {
+        val c = collect(runDir, MapPoints.Spacing.DETAILED)
         val speed = speedLayers(runDir)
         val files = write(outDir, DriveExports.geoJson(c.shared, RunMeta.load(runDir).name, runDir.name, speed))
         return Result(files, pointCounts(c, speed), c.skippedNoGps)
@@ -59,10 +59,10 @@ object GeoJsonExport {
     /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
     fun runBaseName(runDir: File): String = DriveNames.runBaseName(RunMeta.load(runDir).name, runDir.name)
 
-    /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports. */
-    fun collect(runDir: File, minSpacingM: Double = 50.0): Collected = Collected(
+    /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports, thinned by [spacing]. */
+    fun collect(runDir: File, spacing: MapPoints.Spacing): Collected = Collected(
         File(runDir, "ticks.jsonl").useLines { lines ->
-            MapPoints.collect(lines, RunMeta.displayName(runDir), homePlmns(runDir), minSpacingM)
+            MapPoints.collect(lines, RunMeta.displayName(runDir), homePlmns(runDir), spacing)
         })
 
     /**
