@@ -145,6 +145,8 @@ body.dropping .center { outline: 3px dashed var(--accent); outline-offset: -8px;
 :root[data-theme="contrast"] .leaflet-control-layers, :root[data-theme="contrast"] .leaflet-bar { border: 2px solid #000; }
 
 /* Quality and review (V2) */
+.library-actions { margin: 10px 12px; }
+.library-actions button { width: 100%; }
 .list-filter { display: block; margin: -2px 12px 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; border: 1px solid transparent; }

@@ -194,6 +194,14 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
         ZipWriter().apply { files.forEach { add(it.name, it.bytes) } }.finish()
 }
 
+/** Builds a zip in the page, e.g. "Convert all drives for TAK": one TAK package per drive. */
+@JsExport
+class ZipBuilder {
+    private val zip = ZipWriter()
+    fun add(name: String, bytes: ByteArray) { zip.add(name, bytes) }
+    fun finish(): ByteArray = zip.finish()
+}
+
 /**
  * The recording's start-time name inside a file name, e.g. "20261203-145018" from
  * "SignalProbe-Home-around-town-20261203-145018.zip"; null if there is none.
