@@ -31,7 +31,7 @@ class KmzExportTest {
 
         val r = KmzExport.export(run, tmp.newFolder("out"))
 
-        assertEquals(listOf("SignalProbe-20261203-190000-SIM1-AT-T-Cell.kmz"), r.files.map { it.name })
+        assertEquals(listOf("2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Cell.kmz"), r.files.map { it.name })
 
         ZipFile(r.files[0]).use { zip ->
             val names = zip.entries().toList().map { it.name }

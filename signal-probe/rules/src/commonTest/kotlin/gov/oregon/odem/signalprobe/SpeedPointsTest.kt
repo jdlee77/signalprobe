@@ -51,8 +51,8 @@ class SpeedPointsTest {
         assertEquals(3, c.layers[1].points.size)
         assertEquals(1, c.cancelled)
         assertEquals(1, c.skippedNoGps)
-        assertEquals("SignalProbe-20261209-150000-SIM1-T-Mobile-Speed-Standard",
-            DriveNames.layerBaseName(null, "20261209-150000", c.layers[0]))
+        assertEquals("2026-12-09_1500_SignalProbe_SIM1-T-Mobile-Speed-Standard",
+            DriveNames.layerBaseName(null, "20261209-150000", emptyList(), c.layers[0]))
     }
 
     @Test fun verdictsAreJudgedAgainFromTheRawNumbers() {

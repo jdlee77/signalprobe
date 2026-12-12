@@ -49,7 +49,8 @@ object MapPoints {
         val title get() = "SIM ${slot + 1} $carrier · ${name ?: link.label}"
     }
 
-    class Collected(val layers: List<Layer>, val skippedNoGps: Int)
+    /** @param counties the counties the Drive went through, in order ([Counties]), for shared file names */
+    class Collected(val layers: List<Layer>, val skippedNoGps: Int, val counties: List<String> = emptyList())
 
     /**
      * One stretch of a Coverage Line (CONTEXT.md): road driven with one coverage color, drawn as one line.
@@ -94,6 +95,7 @@ object MapPoints {
     fun collectTicks(ticks: Sequence<JsonObject>, drive: String, homePlmn: Map<Int, String>, spacing: Spacing = Spacing.DETAILED): Collected {
         val layers = linkedMapOf<Pair<Int, LinkType>, LayerBuilder>()
         var skippedNoGps = 0
+        val counties = Counties.Tracker()
         for (tick in ticks) {
             val loc = tick.obj("location")
             if (loc == null || (loc.long("ageMs") ?: 0) > MAX_GPS_AGE_MS || loc.double("lat") == null || loc.double("lon") == null) {
@@ -101,6 +103,7 @@ object MapPoints {
             }
             val lat = loc.double("lat")!!
             val lon = loc.double("lon")!!
+            counties.add(lat, lon)
             val offered = mutableSetOf<Pair<Int, LinkType>>()
             for (sp in tickPoints(tick, drive, homePlmn)) {
                 val key = sp.slot to sp.point.link
@@ -111,7 +114,7 @@ object MapPoints {
         }
         layers.values.forEach { it.finish() }
         val ordered = layers.values.sortedWith(compareBy({ it.slot }, { it.link.ordinal }))
-        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, if (spacing.dots) it.points else emptyList(), lines = it.stretches()) }, skippedNoGps)
+        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, if (spacing.dots) it.points else emptyList(), lines = it.stretches()) }, skippedNoGps, counties.counties)
     }
 
     /** One ticks.jsonl line, or null if it is not a JSON object (e.g. cut off when the phone died). */

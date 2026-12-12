@@ -24,7 +24,8 @@ import kotlin.math.roundToLong
  *    every layer's KMZ plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one step
  *    and can be sent to other TAK users or posted to a TAK server. Layout:
  *      MANIFEST/manifest.xml
- *      <package uid>/SignalProbe-<run>-SIM1-<carrier>-Cell.kmz …
+ *      <package uid>/<date>_<time>_<counties>_<name>_SignalProbe_SIM1-<carrier>-Cell.kmz …
+ *    The package itself is "<date>_<time>_<counties>_<name>_SignalProbe.zip" (DriveNames.mapBaseName).
  *    The package uid comes from the run name (DriveNames.packageUid), so exporting the same drive
  *    again replaces the earlier package in TAK.
  *
@@ -46,7 +47,7 @@ object DriveExports {
             "name" to JsonPrimitive(layer.title),
             "features" to JsonArray(layer.points.map { it.feature }),
         ))
-        ExportFile("${DriveNames.layerBaseName(name, runName, layer)}.geojson", doc.toString().encodeToByteArray())
+        ExportFile("${DriveNames.layerBaseName(name, runName, c.counties, layer)}.geojson", doc.toString().encodeToByteArray())
     }
 
     fun kmz(c: MapPoints.Collected, name: String?, runName: String,
@@ -55,7 +56,7 @@ object DriveExports {
         // doc.kml must be the first entry: some viewers only read the first .kml they find.
         zip.add("doc.kml", kml(layer).encodeToByteArray())
         layer.points.map { it.symbol.icon }.distinct().forEach { icon -> zip.add(iconPath(icon), IconArt.png(icon)) }
-        ExportFile("${DriveNames.layerBaseName(name, runName, layer)}.kmz", zip.finish())
+        ExportFile("${DriveNames.layerBaseName(name, runName, c.counties, layer)}.kmz", zip.finish())
     }
 
     /** The whole Drive as one TAK data package, or null when no layer has points. */
@@ -71,7 +72,7 @@ object DriveExports {
         val zip = ZipWriter()
         zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(layers).map { (f, layer) -> "$uid/${f.name}" to layer.title }).encodeToByteArray())
         kmz.forEach { zip.add("$uid/${it.name}", it.bytes) }
-        return ExportFile("${DriveNames.runBaseName(name, runName)}-TAK.zip", zip.finish())
+        return ExportFile("${DriveNames.mapBaseName(name, runName, c.counties)}.zip", zip.finish())
     }
 
     /** Properties already shown in the title/description or meant only for GeoJSON viewers. */

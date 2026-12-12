@@ -47,8 +47,8 @@ class GeoJsonExportTest {
 
         val r = GeoJsonExport.export(run, tmp.newFolder("out"))
 
-        assertEquals(listOf("SignalProbe-20261203-190000-SIM1-T-Mobile-Cell.geojson",
-            "SignalProbe-20261203-190000-SIM2-FirstNet-Cell.geojson"), r.files.map { it.name })
+        assertEquals(listOf("2026-12-03_1900_Lane_SignalProbe_SIM1-T-Mobile-Cell.geojson",
+            "2026-12-03_1900_Lane_SignalProbe_SIM2-FirstNet-Cell.geojson"), r.files.map { it.name })
         assertEquals(1, r.skippedNoGps)
 
         val tmo = props(r.files[0])
@@ -96,8 +96,8 @@ class GeoJsonExportTest {
 
         val r = GeoJsonExport.export(run, tmp.newFolder("out"))
         // Layers are named for the home network, so "T-Satellite" never reads as satellite coverage.
-        assertEquals(listOf("SignalProbe-20261203-145018-SIM1-T-Mobile-Cell.geojson",
-            "SignalProbe-20261203-145018-SIM1-T-Mobile-Satellite.geojson"), r.files.map { it.name })
+        assertEquals(listOf("2026-12-03_1450_Lane_SignalProbe_SIM1-T-Mobile-Cell.geojson",
+            "2026-12-03_1450_Lane_SignalProbe_SIM1-T-Mobile-Satellite.geojson"), r.files.map { it.name })
         assertEquals("SIM 1 T-Mobile · Cell", props(r.files[0])[0].getString("layer"))
         assertEquals(listOf("Terrestrial", "Terrestrial", "Terrestrial"), props(r.files[0]).map { it.getString("linkType") })
         val sat = props(r.files[1]).single()
@@ -114,8 +114,8 @@ class GeoJsonExportTest {
         ).joinToString("\n"))
 
         val r = GeoJsonExport.export(run, tmp.newFolder("out"))
-        assertEquals(listOf("SignalProbe-20261203-190000-SIM1-T-Mobile-Cell.geojson",
-            "SignalProbe-20261203-190000-SIM1-T-Mobile-Satellite.geojson"), r.files.map { it.name })
+        assertEquals(listOf("2026-12-03_1900_Lane_SignalProbe_SIM1-T-Mobile-Cell.geojson",
+            "2026-12-03_1900_Lane_SignalProbe_SIM1-T-Mobile-Satellite.geojson"), r.files.map { it.name })
 
         val cell = props(r.files[0])[1]
         assertEquals(MapStyle.NO_SERVICE_HEX, cell.getString("marker-color"))

@@ -19,6 +19,17 @@ class DriveNamesTest {
         assertNull(DriveNames.findRunName("notes.zip"))
     }
 
+    @Test fun mapFilesStartWithTheDateAndEndWithTheApp() {
+        assertEquals("2026-12-03_1450_Lane-Linn_Home-around-town_SignalProbe",
+            DriveNames.mapBaseName("Home around town", "20261203-145018", listOf("Lane", "Linn")))
+        assertEquals("2026-12-03_1900_SignalProbe", DriveNames.mapBaseName(null, "20261203-190000", emptyList()))
+        assertEquals("2026-12-03_1900_Multnomah-Clark-WA_SignalProbe", DriveNames.mapBaseName(" ", "20261203-190000", listOf("Multnomah", "Clark-WA")))
+        assertEquals("2026-12-03_1900_Marion-Polk-Yamhill-and-2-more_Loop_SignalProbe",
+            DriveNames.mapBaseName("Loop", "20261203-190000", listOf("Marion", "Polk", "Yamhill", "Washington", "Multnomah")))
+        assertEquals("2026-12-03_1900_Lane_Hwy-20-Sisters_SignalProbe_SIM1-AT-T-Cell",
+            DriveNames.layerBaseName("Hwy 20: Sisters!", "20261203-190000", listOf("Lane"), MapPoints.Layer(0, "AT&T", LinkType.CELL, emptyList())))
+    }
+
     @Test fun md5MatchesTheStandard() {
         fun hex(b: ByteArray) = b.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
         assertEquals("d41d8cd98f00b204e9800998ecf8427e", hex(Md5.digest(ByteArray(0))))

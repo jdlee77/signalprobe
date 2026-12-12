@@ -55,10 +55,10 @@ object GeoJsonExport {
     /** Points in each exported file: the signal layers, then the Speed Test layers. */
     internal fun pointCounts(c: Collected, speed: List<MapPoints.Layer>) = c.layers.map { it.points.size } + speed.map { it.points.size }
 
-    /** File name shared by every export format, without extension. */
-    fun baseName(runDir: File, layer: Layer) = DriveNames.layerBaseName(RunMeta.load(runDir).name, runDir.name, layer.shared)
-
-    /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
+    /**
+     * The raw Drive's file name: "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else
+     * "SignalProbe-20261203-190000". Map files are named by DriveNames.mapBaseName instead.
+     */
     fun runBaseName(runDir: File): String = DriveNames.runBaseName(RunMeta.load(runDir).name, runDir.name)
 
     /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports, thinned by [spacing]. */

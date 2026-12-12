@@ -26,8 +26,8 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     val label: String? = meta.str("name")?.takeIf { it.isNotBlank() }
     /** The name to show, e.g. "Home around town" or "Drive Thu Dec 3, 7:00 PM". */
     val name: String = DriveNames.displayName(label, runName)
-    /** "SignalProbe-Home-around-town-20261203-145018", the start of every export file name. */
-    val fileBase: String = DriveNames.runBaseName(label, runName)
+    /** "2026-12-03_1450_Lane_Home-around-town_SignalProbe", the start of every map file's name (DriveNames.mapBaseName). */
+    val fileBase: String get() = DriveNames.mapBaseName(label, runName, collected.counties)
 
     private val homePlmn = MapPoints.homePlmns(deviceJson)
     private val ticks: List<JsonObject> = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()

@@ -134,7 +134,7 @@
           const pkg = drive.takPackage();
           if (!pkg) { skipped.push(`${d.name} (no GPS)`); continue; }
           const packed = new Uint8Array(await (await Library.compressZip(new Uint8Array(pkg.buffer, pkg.byteOffset, pkg.length))).arrayBuffer());
-          zip.add(`${drive.fileBase}-TAK.zip`, new Int8Array(packed.buffer));
+          zip.add(`${drive.fileBase}.zip`, new Int8Array(packed.buffer));
           done++;
         } catch (err) {
           console.error(err);
@@ -856,7 +856,7 @@
       el('div', { class: 'exports' },
         el('button', { onclick: () => download('GeoJSON', () => m.drive.geoJsonZip(), `${m.drive.fileBase}-GeoJSON.zip`) , text: 'GeoJSON (CalTopo, ArcGIS)' }),
         el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth): coverage line' }),
-        el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}-TAK.zip`), text: 'TAK data package: coverage line' })));
+        el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}.zip`), text: 'TAK data package: coverage line' })));
   }
 
   // Speed Tests on this drive: a count per verdict for each Speed Profile, then each test.

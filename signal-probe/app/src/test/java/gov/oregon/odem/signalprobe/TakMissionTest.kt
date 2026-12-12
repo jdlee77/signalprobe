@@ -201,15 +201,15 @@ class TakMissionTest {
             assertFalse(DriveSync.isPending(run))
             assertEquals("hash1", DriveSync.sentHash(run))
             val upload = svc.calls.single { it.startsWith("POST /Marti/sync/upload?") }
-            assertTrue(upload, upload.contains("name=SignalProbe-") && upload.contains(".zip") && upload.contains("keywords=missionpackage"))
+            assertTrue(upload, upload.contains("name=2026-12-03_1900_Lane_SignalProbe.zip") && upload.contains("keywords=missionpackage"))
             assertTrue(svc.uploads.single() > 100)
-            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive%20Test/contents?") && it.contains("\"hashes\":[\"hash1\"]") })
+            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive-Test-Coverage/contents?") && it.contains("\"hashes\":[\"hash1\"]") })
 
             // Sent again (say after a rename): the new copy goes in and the old one comes out.
             val again = DriveSync.send(run, dir, c, tmp.newFolder())
             assertTrue(again.replaced)
             assertEquals("hash2", DriveSync.sentHash(run))
-            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive%20Test/contents?hash=hash1") })
+            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive-Test-Coverage/contents?hash=hash1") })
         }
     }
 

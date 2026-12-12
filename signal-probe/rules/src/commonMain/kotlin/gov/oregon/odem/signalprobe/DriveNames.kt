@@ -34,16 +34,40 @@ object DriveNames {
     /** File-name-safe version of a label: "Hwy 20 / Sweet Home" -> "Hwy-20-Sweet-Home". */
     fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(60)
 
-    /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
+    /**
+     * The raw Drive's file name, without extension: "SignalProbe-Hwy-20-Sisters-20261203-190000" when
+     * named, else "SignalProbe-20261203-190000". The Drive Test Viewer finds the start time in it.
+     */
     fun runBaseName(name: String?, runName: String): String {
         val label = name?.let { safe(it) }?.takeIf { it.isNotEmpty() }
         return if (label == null) "SignalProbe-$runName" else "SignalProbe-$label-$runName"
     }
 
-    /** One Map Layer's export file name, without extension. */
-    fun layerBaseName(name: String?, runName: String, layer: MapPoints.Layer): String {
+    /** More counties than this are shortened to the first ones and "and-N-more". */
+    const val MAX_COUNTIES = 3
+
+    /**
+     * The name of a Drive's map files (TAK data package, KMZ, GeoJSON), the files shared to Data Sync,
+     * without extension: date and start time first so they sort and read well when cut off on a phone,
+     * then the counties, the driver's name for the Drive, and the app.
+     * "2026-12-03_1450_Lane-Linn_Hwy-20-Sisters_SignalProbe"; parts that are missing are left out.
+     */
+    fun mapBaseName(name: String?, runName: String, counties: List<String>): String {
+        val m = runTime.matchEntire(runName)
+        val start = if (m == null) safe(runName) else {
+            val (y, mo, d, h, mi) = m.destructured.toList().take(5)
+            "$y-$mo-${d}_$h$mi"
+        }
+        val where = if (counties.size <= MAX_COUNTIES) counties.joinToString("-")
+            else counties.take(MAX_COUNTIES).joinToString("-") + "-and-${counties.size - MAX_COUNTIES}-more"
+        val label = name?.let { safe(it) }
+        return listOf(start, where, label, "SignalProbe").filter { !it.isNullOrEmpty() }.joinToString("_")
+    }
+
+    /** One Map Layer's file name, without extension: "<map base name>_SIM1-AT-T-Cell". */
+    fun layerBaseName(name: String?, runName: String, counties: List<String>, layer: MapPoints.Layer): String {
         val carrier = layer.carrier.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').ifEmpty { "SIM" }
-        return "${runBaseName(name, runName)}-SIM${layer.slot + 1}-$carrier-${layer.name?.let { safe(it) } ?: layer.link.label}"
+        return "${mapBaseName(name, runName, counties)}_SIM${layer.slot + 1}-$carrier-${layer.name?.let { safe(it) } ?: layer.link.label}"
     }
 
     /**

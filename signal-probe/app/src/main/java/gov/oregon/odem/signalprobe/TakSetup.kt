@@ -47,7 +47,7 @@ data class TakConfig(
     /** True when the package asks for a username and password to get a certificate. */
     val enroll: Boolean,
     val enrollPort: Int = 8446,
-    val mission: String = "Drive Test",
+    val mission: String = DEFAULT_MISSION,
     val account: String? = null,
     /** The server's web and mission service (Data Sync), which takes this phone's certificate. */
     val apiPort: Int = 8443,
@@ -67,10 +67,13 @@ data class TakConfig(
         .put("channel", channel ?: JSONObject.NULL)
 
     companion object {
+        /** The Data Sync mission when the Collection Profile names none. No spaces: TAK server tools refuse them in mission names. */
+        const val DEFAULT_MISSION = "Drive-Test-Coverage"
+
         fun fromJson(o: JSONObject) = TakConfig(
             o.getString("host"), o.getInt("port"), o.getString("protocol"), o.optString("description"),
             o.str("trustFile"), o.str("trustPassword"), o.str("clientFile"), o.str("clientPassword"),
-            o.optBoolean("enroll"), o.optInt("enrollPort", 8446), o.optString("mission", "Drive Test"), o.str("account"),
+            o.optBoolean("enroll"), o.optInt("enrollPort", 8446), o.optString("mission", DEFAULT_MISSION), o.str("account"),
             o.optInt("apiPort", 8443), o.str("channel"),
         )
         private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }

@@ -94,9 +94,9 @@ Tap **the drive under Recordings → Export: TAK / Google Earth map (KMZ)**. You
 
 ## Send a drive to TAK users (data package)
 
-Tap **the drive under Recordings → Export: TAK data package**. You get one `SignalProbe-<date>-TAK.zip` holding every map layer's KMZ plus a TAK manifest.
+Tap **the drive under Recordings → Export: TAK data package**. You get one ZIP holding every map layer's KMZ plus a TAK manifest, named date first, for example `2026-12-03_1450_Lewis-WA_Home-around-town_SignalProbe.zip` (start date and time, the counties the drive went through, the drive's name, then the app; see `docs/adr/0012-shared-files-named-date-first-with-counties.md`).
 
-- **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `-TAK.zip`. Or share it straight to ATAK from the share menu. Each layer shows up separately in the Overlay Manager.
+- **Import in ATAK:** Import Manager → Local SD → `Download/SignalProbe` → the `_SignalProbe.zip`. Or share it straight to ATAK from the share menu. Each layer shows up separately in the Overlay Manager.
 - **Send to others:** in ATAK, open the **Data Packages** tool, select the package, and send it to contacts or post it to the TAK server.
 - Exporting the same drive again gives the package the same ID, so TAK replaces the old copy instead of adding a duplicate.
 
@@ -108,7 +108,9 @@ Every drive stays on the phone until you delete it. The **Recordings** list show
 - rename it
 - delete it (files already exported to Downloads are kept)
 
-The drive name appears in export file names, in each map point's pop-up, as a `drive` property on every point, and as the TAK data package's name. Renaming and re-exporting keeps the same TAK package ID, so TAK replaces the old copy.
+The drive name appears in map file names (after the date and counties; the raw ZIP keeps the name `SignalProbe-<name>-<start time>.zip`), in each map point's pop-up, as a `drive` property on every point, and as the TAK data package's name. Renaming and re-exporting keeps the same TAK package ID, so TAK replaces the old copy. The name is shared with everyone who sees the files, so the Start screen asks you to name the route, not people or addresses.
+
+**Counties in file names (0.21.0).** The app works out which counties a drive went through from county outlines built into the app (no connection needed): Oregon, Washington and Idaho, plus the California and Nevada counties near Oregon. Counties outside Oregon carry their state, e.g. `Clark-WA`. A county counts once the drive has gone 1 km in it; more than three become the first three and `and-N-more`.
 
 ## Settings
 
@@ -123,7 +125,7 @@ The drive name appears in export file names, in each map point's pop-up, as a `d
 
 ## Live Feed to TAK (trial)
 
-Sends coverage to a TAK server while you drive, so people in the **Drive Test** mission watch it being mapped. Drivers don't need ATAK. Viewers follow the one-page guide "See Drive Test Coverage in ATAK".
+Sends coverage to a TAK server while you drive, so people in the Data Sync mission (default **Drive-Test-Coverage**) watch it being mapped. Drivers don't need ATAK. Viewers follow the one-page guide "See Drive Test Coverage in ATAK".
 
 **Set up the phone once:** tap **TAK** at the top, then either **Scan QR code** (0.14) or import the connection package (.zip) your TAK admin made for this phone.
 - If the package includes the phone's certificate, it's ready.
@@ -141,7 +143,7 @@ Sends coverage to a TAK server while you drive, so people in the **Drive Test** 
 - **Best for admins:** a package code that links to an auto-enrollment package (it includes the server's certificate, so there's no fingerprint question, and the code holds no password). [qrtak](https://joshuafuller.github.io/qrtak/), a free community tool, makes both the codes and the packages; Signal Probe reads its package layout and fills in the username it includes.
 - QUIC connections aren't supported. A scan that's cancelled or fails keeps the current setup.
 
-Then choose the **Data Sync mission** (default "Drive Test") and its **channel**, and tap **Test connection and send test point**. Check that "Signal Probe test point" appears in the mission. It fades after 10 seconds, so look right away. The **Data Sync mission** and **Channel** headings are red ("not connected yet") until a test point reaches that mission and channel, then green ("connected"), with a Success banner (0.19.2). Changing either turns them red again until the next test. (0.19.0: the "send to everyone" box and the **Import new package** button are gone; set up a new server by scanning its QR code. A connection package can still be imported when TAK isn't set up yet.)
+Then choose the **Data Sync mission** (default "Drive-Test-Coverage"; no spaces, which TAK server tools refuse. Phones set up before 0.21.0 keep the "Drive Test" name they had) and its **channel**, and tap **Test connection and send test point**. Check that "Signal Probe test point" appears in the mission. It fades after 10 seconds, so look right away. The **Data Sync mission** and **Channel** headings are red ("not connected yet") until a test point reaches that mission and channel, then green ("connected"), with a Success banner (0.19.2). Changing either turns them red again until the next test. (0.19.0: the "send to everyone" box and the **Import new package** button are gone; set up a new server by scanning its QR code. A connection package can still be imported when TAK isn't set up yet.)
 
 **Channel (0.19.0).** TAK channels are the server's groups: ATAK users see a mission in Data Sync only if they're in one of its channels (ATAK: Settings → Channels). The channel list is read from the server for this phone's account. A new mission is made in the channel you pick (or in all of the account's channels with the first choice). The window says which channel an existing mission is in. Picking another channel doesn't move an existing mission; only its owner or a TAK admin can, so pick its channel or use a new mission name. The test point result, the Start screen and "Send to TAK mission" all name the channel.
 

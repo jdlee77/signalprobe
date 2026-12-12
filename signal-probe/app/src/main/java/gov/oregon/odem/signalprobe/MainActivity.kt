@@ -388,7 +388,7 @@ class MainActivity : Activity() {
                     "distance above. Places where service dropped stay at least 12 hours. " +
                     "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync" +
                     (tak.channel?.let { " (channel $it)" } ?: "") + ". " +
-                    "Everyone in the mission can see it. Name the route, not people."
+                    "Everyone in the mission can see it."
         }
         // Speed tests (docs/adr/0009): off until turned on here, with a warning and a Data Budget.
         val server = prefs.getString("speedServer", null)
@@ -422,6 +422,11 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field)
+            // The name is in every shared file name (DriveNames.mapBaseName), so it must not identify anyone.
+            addView(TextView(this@MainActivity).apply {
+                textSize = 13f; alpha = 0.7f
+                text = "This name is shared: it's part of the drive's file name on TAK. Name the route, not people or addresses."
+            }, spaced(4))
             addView(sectionLabel("WHERE IS THE PHONE?"), spaced(20))
             addView(placementGroup, spaced(4))
             if (carrierRows.isNotEmpty()) {
@@ -679,7 +684,7 @@ class MainActivity : Activity() {
             }
         }
         val mission = EditText(this).apply {
-            setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
+            setSingleLine(); setText(c?.mission ?: TakConfig.DEFAULT_MISSION); hint = "Mission name, no spaces (e.g. ${TakConfig.DEFAULT_MISSION})"
         }
         // Channel picker: the account's TAK channels, read from the server. The first entry leaves it to the server.
         val anyChannel = "All of this account's channels"
@@ -743,14 +748,14 @@ class MainActivity : Activity() {
             }
         }.start()
         fun save(): TakConfig? = c?.let { old ->
-            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val m = mission.text.toString().trim().ifEmpty { TakConfig.DEFAULT_MISSION }
             val ch = if (channel.isEnabled || channel.adapter != null) pickedChannel() else old.channel
             old.copy(mission = m, channel = ch).also { if (it != old) TakSetup.save(takDir, it) }
         }
         // Red until a test point has reached this mission and channel; green once it has (and back to red if either changes).
         fun paintStatus() {
             if (c == null || !c.ready) return
-            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val m = mission.text.toString().trim().ifEmpty { TakConfig.DEFAULT_MISSION }
             val ch = if (channel.adapter != null) pickedChannel() else c.channel
             val ok = prefs.getString(TAK_VERIFIED, null) == takVerifiedKey(c, m, ch)
             for ((label, name) in listOf(missionLabel to "DATA SYNC MISSION", channelLabel to "CHANNEL")) {

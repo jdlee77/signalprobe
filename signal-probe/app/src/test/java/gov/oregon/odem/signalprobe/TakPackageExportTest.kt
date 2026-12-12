@@ -28,7 +28,7 @@ class TakPackageExportTest {
 
         val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
-        assertEquals(listOf("SignalProbe-20261203-190000-TAK.zip"), r.files.map { it.name })
+        assertEquals(listOf("2026-12-03_1900_Lane_SignalProbe.zip"), r.files.map { it.name })
         assertEquals(listOf(0), r.pointsPerFile)   // TAK files: the coverage line alone, no dots
         assertEquals(listOf(2), r.linesPerFile)    // one stretch per SIM
 
@@ -70,11 +70,11 @@ class TakPackageExportTest {
 
         val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
-        assertEquals("SignalProbe-Hwy-20-Sweet-Home-20261203-190000-TAK.zip", r.files[0].name)
+        assertEquals("2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe.zip", r.files[0].name)
         ZipFile(r.files[0]).use { zip ->
             val xml = zip.getInputStream(zip.getEntry("MANIFEST/manifest.xml")).reader().readText()
             assertTrue(xml.contains("value=\"Hwy 20 Sweet Home (SIM 1 AT&amp;T, SIM 2 FirstNet)\""))
-            assertTrue(zip.entries().toList().any { it.name.endsWith("/SignalProbe-Hwy-20-Sweet-Home-20261203-190000-SIM1-AT-T-Cell.kmz") })
+            assertTrue(zip.entries().toList().any { it.name.endsWith("/2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe_SIM1-AT-T-Cell.kmz") })
         }
     }
 
@@ -106,10 +106,10 @@ class TakPackageExportTest {
         ZipFile(tak.files[0]).use { zip ->
             val kmz = zip.entries().toList().map { it.name.substringAfter('/') }.filter { it.endsWith(".kmz") }.sorted()
             assertEquals(listOf(
-                "SignalProbe-20261203-190000-SIM1-AT-T-Cell.kmz",
-                "SignalProbe-20261203-190000-SIM1-AT-T-Speed-Standard.kmz",
-                "SignalProbe-20261203-190000-SIM1-AT-T-Speed-Video-Uplink.kmz",
-                "SignalProbe-20261203-190000-SIM2-FirstNet-Cell.kmz"), kmz)
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Cell.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Speed-Standard.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Speed-Video-Uplink.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM2-FirstNet-Cell.kmz"), kmz)
         }
 
         val geo = GeoJsonExport.export(run, out)
