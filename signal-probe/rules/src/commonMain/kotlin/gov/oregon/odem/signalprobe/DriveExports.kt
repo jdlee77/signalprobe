@@ -115,8 +115,9 @@ object DriveExports {
         val coords = point.feature.obj("geometry").arr("coordinates")
         fun text(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
         sb.append("<Placemark>")
-        // No <name>: some map apps (ATAK among them) draw it next to every dot whatever the style says,
-        // and a zoomed-out drive turns into a wall of text. The title leads the tap details instead.
+        // The name is what ATAK shows when the dot is tapped ("Unnamed" without one). LabelStyle scale 0
+        // keeps it off the map in Google Earth; ATAK may print it, but TAK files keep few dots now.
+        sb.append("<name>").append(esc(text("title"))).append("</name>")
         val details = text("title") + "\n" + text("description")
         sb.append("<description>").append(esc(details.replace("\n", "<br/>"))).append("</description>")
         text("time").takeIf { it.isNotEmpty() }?.let { sb.append("<TimeStamp><when>").append(esc(it)).append("</when></TimeStamp>") }
@@ -155,7 +156,8 @@ object DriveExports {
 
     private fun line(sb: StringBuilder, layer: MapPoints.Layer, s: MapPoints.Stretch) {
         sb.append("<Placemark>")
-        // No <name>, as for dots: ATAK would write it along the line.
+        // The name is what ATAK shows when the line is tapped ("Unnamed" without one).
+        sb.append("<name>").append(esc("${s.label} · ${distance(s.lengthM)}")).append("</name>")
         val details = listOf("${s.label} · ${distance(s.lengthM)}", layer.title,
             if (s.start != null) "From ${s.start.substringBefore('T')} ${clock(s.start)} to ${clock(s.end)} UTC" else "")
             .filter { it.isNotEmpty() }.joinToString("\n")

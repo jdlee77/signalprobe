@@ -115,6 +115,6 @@ class CoverageLineTest {
         // Each line carries its own color: ATAK on a phone drew shared (styleUrl) line colors as white.
         assertEquals(3, Regex("<Style><LineStyle>").findAll(kml).count())
         assertTrue("#line-" !in kml && "id=\"line-" !in kml)
-        assertTrue("No service · 1.0 km" in kml)
+        assertTrue("<name>No service · 1.0 km</name>" in kml, "a tapped line is named, not Unnamed")
     }
 }

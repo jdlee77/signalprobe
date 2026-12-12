@@ -11,3 +11,7 @@ Because the carrier is no longer shown by color, its name matters more, and phon
 - **Keep carrier colors and add a coverage outline**: two color meanings on one dot was harder to read than either alone.
 - **Color by coverage and size by carrier**: size does not read as a category.
 - **Replace the recorded `carrier` with the chosen name**: loses what the phone reported; keeping both costs one field.
+
+## Update (app 0.21.0, viewer 0.12.0)
+
+KML placemarks now carry a name again: ATAK showed "Unnamed" and no details when a dot or coverage line was tapped. TAK files keep few dots now (only where the coverage line changes into or out of a dead zone or Degraded), so a name per dot no longer buries the map in text. Google Earth hides the dot names (LabelStyle scale 0). Trail Points on TAK keep their empty callsign.

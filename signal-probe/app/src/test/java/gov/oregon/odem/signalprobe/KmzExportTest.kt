@@ -64,8 +64,8 @@ class KmzExportTest {
             val lineStyles = doc.getElementsByTagName("LineStyle")
             assertEquals(setOf("ff51a600", "ff0000e0", "ff000000"), (0 until lineStyles.length)
                 .map { (lineStyles.item(it) as Element).getElementsByTagName("color").item(0).textContent }.toSet())
-            // No name, so no text is drawn by the dot; the title leads the tap details.
-            assertEquals(0, pm.getElementsByTagName("name").length)
+            // The name is what ATAK shows when the dot is tapped; the title also leads the details.
+            assertEquals("No Service AT&T", pm.getElementsByTagName("name").item(0).textContent)
             assertTrue(pm.getElementsByTagName("description").item(0).textContent.startsWith("No Service AT&T<br/>"))
             assertEquals("#dot-000000-x100", pm.getElementsByTagName("styleUrl").item(0).textContent)
             assertEquals("-122.5,44.00179", pm.getElementsByTagName("coordinates").item(0).textContent.take(15))
