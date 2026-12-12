@@ -15,6 +15,11 @@ import javax.net.ssl.HttpsURLConnection
  * certificate. Blocking: call from a background thread.
  */
 class TakMission(private val dir: File, private val config: TakConfig, val name: String, private val clientUid: String = TakSetup.clientUid(dir)) {
+    companion object {
+        /** The description a mission gets when Signal Probe creates it. */
+        const val DESCRIPTION = "Cell coverage from Signal Probe drive tests. Each file is one drive, named by date and county; line colors show coverage."
+    }
+
     /** True after [join] created the mission because the server had none by this name. */
     var created = false
         private set
@@ -35,7 +40,7 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
             404 -> {
                 // Made in the chosen channel, so the people in it see the mission; without one, the account's own channels.
                 val group = config.channel?.let { "&group=${enc(it)}" } ?: ""
-                val put = call("PUT", "$path?creatorUid=${enc(clientUid)}&tool=public&description=${enc("Signal Probe drive tests")}$group")
+                val put = call("PUT", "$path?creatorUid=${enc(clientUid)}&tool=public&description=${enc(DESCRIPTION)}$group")
                 if (put.code !in 200..201) throw refused(put.code, "create the $name mission" +
                     (config.channel?.let { " in channel $it" } ?: ""))
                 created = true
@@ -57,11 +62,13 @@ class TakMission(private val dir: File, private val config: TakConfig, val name:
     /**
      * Uploads a file (a TAK data package) to the server's file store and adds it to the mission, so it
      * shows in Data Sync. Returns the file's hash, the server's name for it.
+     * @param keywords search words stored with the file on the server, after "missionpackage"
      */
-    fun addFile(fileName: String, bytes: ByteArray): String {
+    fun addFile(fileName: String, bytes: ByteArray, keywords: List<String> = emptyList()): String {
         if (!joined) join()
         val safe = fileName.replace(Regex("[^\\p{L}\\p{N} ._()\\-]"), "-")
-        val up = call("POST", "/Marti/sync/upload?name=${enc(safe)}&keywords=missionpackage&creatorUid=${enc(clientUid)}",
+        val words = (listOf("missionpackage") + keywords).distinct().joinToString("") { "&keywords=${enc(it)}" }
+        val up = call("POST", "/Marti/sync/upload?name=${enc(safe)}$words&creatorUid=${enc(clientUid)}",
             bytes, "application/x-zip-compressed")
         if (up.code !in 200..201) throw refused(up.code, "store the drive's package")
         val hash = try { JSONObject(up.body).optString("Hash") } catch (_: Exception) { "" }

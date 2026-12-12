@@ -75,7 +75,7 @@ class TakMissionTest {
             val calls = svc.calls.map { it.substringBefore(" | ") }
             assertEquals(listOf(
                 "GET /Marti/api/missions/Drive%20Test",
-                "PUT /Marti/api/missions/Drive%20Test?creatorUid=signalprobe-abc&tool=public&description=Signal%20Probe%20drive%20tests",
+                "PUT /Marti/api/missions/Drive%20Test?creatorUid=signalprobe-abc&tool=public&description=" + java.net.URLEncoder.encode(TakMission.DESCRIPTION, "UTF-8").replace("+", "%20"),
                 "PUT /Marti/api/missions/Drive%20Test/subscription?uid=signalprobe-abc",
                 "PUT /Marti/api/missions/Drive%20Test/contents?creatorUid=signalprobe-abc",
             ), calls)
@@ -201,15 +201,16 @@ class TakMissionTest {
             assertFalse(DriveSync.isPending(run))
             assertEquals("hash1", DriveSync.sentHash(run))
             val upload = svc.calls.single { it.startsWith("POST /Marti/sync/upload?") }
-            assertTrue(upload, upload.contains("name=SignalProbe-") && upload.contains(".zip") && upload.contains("keywords=missionpackage"))
+            assertTrue(upload, upload.contains("name=2026-12-03_1900_Lane_SignalProbe.zip") &&
+                upload.contains("&keywords=missionpackage&keywords=SignalProbe&keywords=2026-12-03&keywords=Lane&"))
             assertTrue(svc.uploads.single() > 100)
-            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive%20Test/contents?") && it.contains("\"hashes\":[\"hash1\"]") })
+            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive-Test-Coverage/contents?") && it.contains("\"hashes\":[\"hash1\"]") })
 
             // Sent again (say after a rename): the new copy goes in and the old one comes out.
             val again = DriveSync.send(run, dir, c, tmp.newFolder())
             assertTrue(again.replaced)
             assertEquals("hash2", DriveSync.sentHash(run))
-            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive%20Test/contents?hash=hash1") })
+            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive-Test-Coverage/contents?hash=hash1") })
         }
     }
 

@@ -58,7 +58,11 @@ Hexes driven in only one period are faint, and can be hidden. Low Confidence in 
 
 Each drive is read once in the background and its hex counts kept in the browser (IndexedDB), so reopening the library is quick.
 
-**Exports** are the same files the phone makes, Speed Test Layers included: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
+**Exports** are the same files the phone makes, Speed Test Layers included: GeoJSON for CalTopo or ArcGIS, KMZ for TAK or Google Earth, and the TAK data package. They are made with today's rules, so an old drive picks up rule fixes. The KMZ and TAK package draw the Coverage Line (0.12.0): a line colored by coverage and no dots (speed tests still show), as on the phone; the GeoJSON keeps a dot every 50 m.
+
+**Coverage line on the map** (0.12.0): a drive opens showing the same colored line as the TAK files, one line per SIM and link. The satellite line is thinner and light blue, drawn on top, so a black No Service stretch with a satellite link shows blue inside black. Tap the line for its coverage, length and when it was captured (Pacific time and UTC); the timeline jumps to its start. Each layer's dots are still in the layer list, switched off; turn them on to see every reading.
+
+**Convert all drives for TAK** (0.12.0, at the bottom of the drive list) remakes every drive in the library as a TAK data package with the coverage line, one package per drive in a single ZIP; excluded drives are left out. Use it for drives sent to TAK as dots before app 0.21.0. Each package keeps the id the phone gave that drive, so importing it into TAK replaces the drive's old copy instead of adding a second one. Unzip the download first: TAK imports each package inside on its own. Packages are named like the phone's, date first with the counties (e.g. `2026-12-03_1450_Lewis-WA_Home-around-town_SignalProbe.zip`); so are the viewer's GeoJSON and KMZ downloads. A TAK package from the viewer has the same id as the phone's, so it replaces the phone's copy in TAK.
 
 ## Sample data (made up)
 

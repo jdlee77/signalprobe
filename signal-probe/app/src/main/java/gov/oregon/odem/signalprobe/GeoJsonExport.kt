@@ -12,7 +12,11 @@ import java.io.File
  */
 object GeoJsonExport {
 
-    data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int)
+    data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int,
+                      /** Coverage Line stretches per file (KMZ, TAK package); empty for GeoJSON. */
+                      val linesPerFile: List<Int> = emptyList(),
+                      /** The counties the Drive went through (Counties), for TAK search words. */
+                      val counties: List<String> = emptyList())
 
     class Point(val shared: MapPoints.Point) {
         val feature: JSONObject by lazy { JSONObject(shared.feature.toString()) }
@@ -36,8 +40,8 @@ object GeoJsonExport {
         val skippedNoGps get() = shared.skippedNoGps
     }
 
-    fun export(runDir: File, outDir: File, minSpacingM: Double = 50.0): Result {
-        val c = collect(runDir, minSpacingM)
+    fun export(runDir: File, outDir: File): Result {
+        val c = collect(runDir, MapPoints.Spacing.DETAILED)
         val speed = speedLayers(runDir)
         val files = write(outDir, DriveExports.geoJson(c.shared, RunMeta.load(runDir).name, runDir.name, speed))
         return Result(files, pointCounts(c, speed), c.skippedNoGps)
@@ -53,16 +57,16 @@ object GeoJsonExport {
     /** Points in each exported file: the signal layers, then the Speed Test layers. */
     internal fun pointCounts(c: Collected, speed: List<MapPoints.Layer>) = c.layers.map { it.points.size } + speed.map { it.points.size }
 
-    /** File name shared by every export format, without extension. */
-    fun baseName(runDir: File, layer: Layer) = DriveNames.layerBaseName(RunMeta.load(runDir).name, runDir.name, layer.shared)
-
-    /** "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else "SignalProbe-20261203-190000". */
+    /**
+     * The raw Drive's file name: "SignalProbe-Hwy-20-Sisters-20261203-190000" when named, else
+     * "SignalProbe-20261203-190000". Map files are named by DriveNames.mapBaseName instead.
+     */
     fun runBaseName(runDir: File): String = DriveNames.runBaseName(RunMeta.load(runDir).name, runDir.name)
 
-    /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports. */
-    fun collect(runDir: File, minSpacingM: Double = 50.0): Collected = Collected(
+    /** Reads ticks.jsonl into Map Layers, used by the GeoJSON, KMZ and TAK exports, thinned by [spacing]. */
+    fun collect(runDir: File, spacing: MapPoints.Spacing): Collected = Collected(
         File(runDir, "ticks.jsonl").useLines { lines ->
-            MapPoints.collect(lines, RunMeta.displayName(runDir), homePlmns(runDir), minSpacingM)
+            MapPoints.collect(lines, RunMeta.displayName(runDir), homePlmns(runDir), spacing)
         })
 
     /**

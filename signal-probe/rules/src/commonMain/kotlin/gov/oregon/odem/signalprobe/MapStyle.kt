@@ -50,6 +50,14 @@ data class Symbol(
 
 object MapStyle {
     const val SATELLITE_HEX = "#1A3A8F"
+    /** A Satellite layer's Coverage Line: light blue, so it shows inside a black No Service line and on imagery. */
+    const val SATELLITE_LINE_HEX = "#4FA3FF"
+
+    /** Coverage Line width in pixels: wide enough to read over a road on ATAK's maps. */
+    const val LINE_WIDTH = 6
+    /** A Satellite layer's line is half as wide, so drawn over a black No Service stretch it leaves black edges. */
+    const val SATELLITE_LINE_WIDTH = 3
+    fun lineWidth(link: LinkType) = if (link == LinkType.SATELLITE) SATELLITE_LINE_WIDTH else LINE_WIDTH
 
     /**
      * Satellite hexes (issue #15): medium blue for level 0 (connected, no signal) to dark blue for 4,

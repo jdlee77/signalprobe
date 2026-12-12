@@ -34,11 +34,12 @@ object DriveSync {
     }
 
     internal fun send(runDir: File, takDir: File, config: TakConfig, workDir: File): Result {
-        val file = TakPackageExport.export(runDir, workDir).files.firstOrNull()
+        val export = TakPackageExport.export(runDir, workDir)
+        val file = export.files.firstOrNull()
             ?: throw TakSetupException("This drive has no GPS positions, so there is no map to send.")
         val mission = TakMission(takDir, config, config.mission)
         val old = sentHash(runDir)
-        val hash = mission.addFile(file.name, file.readBytes())
+        val hash = mission.addFile(file.name, file.readBytes(), DriveNames.keywords(runDir.name, export.counties))
         val replaced = old != null && old != hash
         if (replaced) try { mission.removeFile(old!!) } catch (_: TakSetupException) { /* the new copy is in; an old one left over is harmless */ }
         File(runDir, SENT).writeText(JSONObject().put("hash", hash).put("mission", config.mission)

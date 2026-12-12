@@ -380,15 +380,15 @@ class MainActivity : Activity() {
             check(keepChoices.indexOf(prefs.getInt("liveKeepMin", LiveFeed.DEFAULT_KEEP_MIN)).coerceAtLeast(0) + 1)
             for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
         }
-        val keepLabel = sectionLabel("KEEP THE TRAIL ON TAK MAPS FOR")
+        val keepLabel = sectionLabel("KEEP THE COVERAGE LINE ON TAK MAPS FOR")
         val liveHint = TextView(this).apply {
             textSize = 13f; alpha = 0.7f
             text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
-                else "Each SIM is one moving dot that leaves a coverage dot every time you drive the distance above, so dots " +
-                    "never pile up while you're stopped. Places where service dropped stay at least 12 hours. " +
+                else "Each SIM is one moving dot drawing a line colored by coverage behind it, longer each time you drive the " +
+                    "distance above. Places where service dropped stay at least 12 hours. " +
                     "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync" +
                     (tak.channel?.let { " (channel $it)" } ?: "") + ". " +
-                    "Everyone in the mission can see it. Name the route, not people."
+                    "Everyone in the mission can see it."
         }
         // Speed tests (docs/adr/0009): off until turned on here, with a warning and a Data Budget.
         val server = prefs.getString("speedServer", null)
@@ -422,6 +422,11 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field)
+            // The name is in every shared file name (DriveNames.mapBaseName), so it must not identify anyone.
+            addView(TextView(this@MainActivity).apply {
+                textSize = 13f; alpha = 0.7f
+                text = "This name is shared: it's part of the drive's file name on TAK. Name the route, not people or addresses."
+            }, spaced(4))
             addView(sectionLabel("WHERE IS THE PHONE?"), spaced(20))
             addView(placementGroup, spaced(4))
             if (carrierRows.isNotEmpty()) {
@@ -432,7 +437,7 @@ class MainActivity : Activity() {
                     text = "Used to name the SIM on every map. Dot colors show coverage, not the carrier."
                 }, spaced(4))
             }
-            addView(sectionLabel("LIVE FEED TO TAK: A DOT EVERY"), spaced(20))
+            addView(sectionLabel("LIVE FEED TO TAK: UPDATE EVERY"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(keepLabel, spaced(10))
             addView(keepGroup, spaced(4))
@@ -679,7 +684,7 @@ class MainActivity : Activity() {
             }
         }
         val mission = EditText(this).apply {
-            setSingleLine(); setText(c?.mission ?: "Drive Test"); hint = "Mission name"
+            setSingleLine(); setText(c?.mission ?: TakConfig.DEFAULT_MISSION); hint = "Mission name, no spaces (e.g. ${TakConfig.DEFAULT_MISSION})"
         }
         // Channel picker: the account's TAK channels, read from the server. The first entry leaves it to the server.
         val anyChannel = "All of this account's channels"
@@ -743,14 +748,14 @@ class MainActivity : Activity() {
             }
         }.start()
         fun save(): TakConfig? = c?.let { old ->
-            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val m = mission.text.toString().trim().ifEmpty { TakConfig.DEFAULT_MISSION }
             val ch = if (channel.isEnabled || channel.adapter != null) pickedChannel() else old.channel
             old.copy(mission = m, channel = ch).also { if (it != old) TakSetup.save(takDir, it) }
         }
         // Red until a test point has reached this mission and channel; green once it has (and back to red if either changes).
         fun paintStatus() {
             if (c == null || !c.ready) return
-            val m = mission.text.toString().trim().ifEmpty { "Drive Test" }
+            val m = mission.text.toString().trim().ifEmpty { TakConfig.DEFAULT_MISSION }
             val ch = if (channel.adapter != null) pickedChannel() else c.channel
             val ok = prefs.getString(TAK_VERIFIED, null) == takVerifiedKey(c, m, ch)
             for ((label, name) in listOf(missionLabel to "DATA SYNC MISSION", channelLabel to "CHANNEL")) {
@@ -1268,8 +1273,9 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "No map points: the recording has no GPS positions.", Toast.LENGTH_LONG).show()
                     return@post
                 }
-                val counts = result.pointsPerFile.joinToString(", ")
-                Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
+                val counts = if (result.linesPerFile.isNotEmpty()) "${result.linesPerFile.sum()} coverage line stretches"
+                else result.pointsPerFile.joinToString(", ") + " points"
+                Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts)", Toast.LENGTH_LONG).show()
                 if (format.startsWith("TAK")) Toast.makeText(this, "In ATAK: Import Manager → Local SD → Download/SignalProbe", Toast.LENGTH_LONG).show()
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "*/*"

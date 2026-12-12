@@ -117,8 +117,24 @@ const layers = await page.$$eval('.leaflet-control-layers-overlays label', (l) =
 await page.waitForSelector('.leaflet-tile-loaded', { timeout: 20000 }).catch(() => {});
 const tiles = await page.$$eval('.leaflet-tile-loaded', (t) => t.map((x) => x.src));
 check(tiles.length > 0 && tiles.every((u) => u.startsWith('https://basemap.nationalmap.gov/')), `USGS map tiles load (${tiles.length})`);
-check(JSON.stringify(layers) === JSON.stringify(['Route', 'SIM 1 T-Mobile · Cell', 'SIM 2 FirstNet · Cell', 'SIM 1 T-Mobile · Satellite',
-  'SIM 1 T-Mobile · Speed: Standard', 'SIM 1 T-Mobile · Speed: Video Uplink']), 'one map layer per SIM and link type, then the speed test layers: ' + layers.join(', '));
+check(JSON.stringify(layers) === JSON.stringify(['Route',
+  'Coverage line: SIM 1 T-Mobile · Cell', 'Coverage line: SIM 2 FirstNet · Cell', 'Coverage line: SIM 1 T-Mobile · Satellite',
+  'Dots: SIM 1 T-Mobile · Cell', 'Dots: SIM 2 FirstNet · Cell', 'Dots: SIM 1 T-Mobile · Satellite',
+  'SIM 1 T-Mobile · Speed: Standard', 'SIM 1 T-Mobile · Speed: Video Uplink']), 'a coverage line and dots per SIM and link type, then the speed test layers: ' + layers.join(', '));
+// The Coverage Line is drawn and shown; signal dots start hidden.
+const overlayOn = (name) => page.$eval(`.leaflet-control-layers-overlays label:has-text("${name}") input`, (i) => i.checked);
+const lines = await page.$$eval('path.coverage-line', (p) => p.map((x) => x.getAttribute('stroke')));
+check(lines.length > 0 && lines.includes('#000000') && await overlayOn('Coverage line: SIM 1 T-Mobile · Cell') && !(await overlayOn('Dots: SIM 1 T-Mobile · Cell')),
+  `coverage line shown, dots hidden (${lines.length} stretches: ${[...new Set(lines)].join(' ')})`);
+const black = await page.$('path.coverage-line[stroke="#000000"]');
+const box = await black.boundingBox();
+await black.click({ position: { x: box.width / 2, y: box.height / 2 }, force: true }).catch(() => {});
+const popup = await page.waitForSelector('.leaflet-popup-content', { timeout: 3000 }).then((e) => e.innerText()).catch(() => '');
+check(/^[A-Z][^·]* · [0-9.]+ k?m\n/.test(popup) && /Captured [A-Z][a-z]{2} \d+, \d{4}, .* P[SD]T/.test(popup) && / UTC$/.test(popup.trim()), 'a tapped stretch says its coverage, length and when it was captured: ' + popup.replace(/\n/g, ' | '));
+await page.$eval('.leaflet-popup-close-button', (b) => b.click()).catch(() => {});
+for (const name of ['Dots: SIM 1 T-Mobile · Cell', 'Dots: SIM 2 FirstNet · Cell', 'Dots: SIM 1 T-Mobile · Satellite'])
+  await page.click(`.leaflet-control-layers-overlays label:has-text("${name}") input`);
+await page.waitForTimeout(300);
 const counts = await page.$$eval('.leaflet-control-layers-overlays .count', (c) => c.map((x) => Number(x.textContent)));
 // Map points are painted on one canvas: find a painted spot, then click it.
 const spot = await page.evaluate(() => {

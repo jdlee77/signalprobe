@@ -26,12 +26,14 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     val label: String? = meta.str("name")?.takeIf { it.isNotBlank() }
     /** The name to show, e.g. "Home around town" or "Drive Thu Dec 3, 7:00 PM". */
     val name: String = DriveNames.displayName(label, runName)
-    /** "SignalProbe-Home-around-town-20261203-145018", the start of every export file name. */
-    val fileBase: String = DriveNames.runBaseName(label, runName)
+    /** "2026-12-03_1450_Lane_Home-around-town_SignalProbe", the start of every map file's name (DriveNames.mapBaseName). */
+    val fileBase: String get() = DriveNames.mapBaseName(label, runName, collected.counties)
 
     private val homePlmn = MapPoints.homePlmns(deviceJson)
     private val ticks: List<JsonObject> = ticksJsonl.lineSequence().mapNotNull { MapPoints.parse(it) }.toList()
     private val collected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn) }
+    /** The KMZ and TAK package draw the Coverage Line, as on the phone. */
+    private val takCollected by lazy { MapPoints.collectTicks(ticks.asSequence(), name, homePlmn, MapPoints.Spacing.TAK) }
 
     private var speed = SpeedPoints.Collected(emptyList(), 0, 0)
 
@@ -67,6 +69,33 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
                         "icon" to JsonPrimitive(p.symbol.icon.fileName),
                         "scale" to JsonPrimitive(p.symbol.scale),
                         speed.testOf[p]?.let { "speedTest" to JsonPrimitive(it) },
+                    ))
+                }),
+            ))
+        }),
+    )).toString()
+
+    /**
+     * The Coverage Line, as in the KMZ and TAK package: one entry per signal layer,
+     * {"layers": [{"title", "slot", "link", "stretches": [{"hex", "name", "details": [line…],
+     * "start", "end", "lonLat": [[lon, lat]…]}]}]}. "details" is what a tapped line says in ATAK.
+     */
+    fun coverageLineJson(): String = JsonObject(mapOf(
+        "layers" to JsonArray(takCollected.layers.map { l ->
+            JsonObject(mapOf(
+                "title" to JsonPrimitive(l.title),
+                "slot" to JsonPrimitive(l.slot),
+                "link" to JsonPrimitive(l.link.label),
+                "width" to JsonPrimitive(MapStyle.lineWidth(l.link)),
+                "stretches" to JsonArray(l.lines.map { s ->
+                    val details = DriveExports.lineDetails(l, s)
+                    JsonObject(mapOf(
+                        "hex" to JsonPrimitive(s.hex),
+                        "name" to JsonPrimitive(details.first()),
+                        "details" to JsonArray(details.map { JsonPrimitive(it) }),
+                        "start" to js(s.start),
+                        "end" to js(s.end),
+                        "lonLat" to JsonArray(s.lonLat.map { (lon, lat) -> JsonArray(listOf(JsonPrimitive(lon), JsonPrimitive(lat))) }),
                     ))
                 }),
             ))
@@ -183,13 +212,21 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
     fun geoJsonZip(): ByteArray = zipOf(DriveExports.geoJson(collected, label, runName, speed.layers))
 
     /** A zip of the KMZ files the app would export. */
-    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(collected, label, runName, speed.layers))
+    fun kmzZip(): ByteArray = zipOf(DriveExports.kmz(takCollected, label, runName, speed.layers))
 
     /** The TAK data package the app would export (same package id), or null with no map points. */
-    fun takPackage(): ByteArray? = DriveExports.takPackage(collected, label, runName, speed.layers)?.bytes
+    fun takPackage(): ByteArray? = DriveExports.takPackage(takCollected, label, runName, speed.layers)?.bytes
 
     private fun zipOf(files: List<DriveExports.ExportFile>): ByteArray =
         ZipWriter().apply { files.forEach { add(it.name, it.bytes) } }.finish()
+}
+
+/** Builds a zip in the page, e.g. "Convert all drives for TAK": one TAK package per drive. */
+@JsExport
+class ZipBuilder {
+    private val zip = ZipWriter()
+    fun add(name: String, bytes: ByteArray) { zip.add(name, bytes) }
+    fun finish(): ByteArray = zip.finish()
 }
 
 /**

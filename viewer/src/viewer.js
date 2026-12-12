@@ -101,6 +101,7 @@
     }
     $('#hidden-count').textContent = hidden ? `(${hidden})` : '';
     $('#library-empty').hidden = state.drives.length > 0;
+    $('#convert-tak').hidden = state.drives.length === 0;
   }
 
   // A drive's quality check finished: update its badge, and its Quality section if it is open.
@@ -109,6 +110,45 @@
     if (!listQueued) { listQueued = true; requestAnimationFrame(() => { listQueued = false; renderDriveList(); }); }
     if (state.mode === 'hex') queueHexRefresh();
     if (state.open && state.open.entry === d) renderSummary();
+  }
+
+  // ---------------------------------------------------------------- Convert all drives for TAK
+  // Past drives were sent to TAK as dots. This remakes every drive in the library (excluded ones left
+  // out) as a TAK data package with the Coverage Line, one package per drive, all in one ZIP. Each
+  // package keeps the id the phone gave it, so importing it into TAK replaces that drive's old copy.
+  async function convertAllForTak() {
+    const drives = state.drives.filter((d) => !(d.review && d.review.excluded));
+    if (!drives.length) { toast('No drives to convert. Open your Drive Library folder first.'); return; }
+    const zip = new Rules.ZipBuilder();
+    const skipped = [];
+    let done = 0;
+    try {
+      for (let i = 0; i < drives.length; i++) {
+        const d = drives[i];
+        setBusy(`Converting drive ${i + 1} of ${drives.length}: ${d.name}…`);
+        await nextFrame();
+        try {
+          const [ticks, device, meta, speedTests] = await Promise.all([d.read('ticks.jsonl'), d.read('device.json'), d.read('meta.json'), d.read('speedtests.jsonl')]);
+          const drive = new Rules.ViewerDrive(ticks, device, meta, d.runName);
+          drive.addSpeedTests(speedTests);
+          const pkg = drive.takPackage();
+          if (!pkg) { skipped.push(`${d.name} (no GPS)`); continue; }
+          const packed = new Uint8Array(await (await Library.compressZip(new Uint8Array(pkg.buffer, pkg.byteOffset, pkg.length))).arrayBuffer());
+          zip.add(`${drive.fileBase}.zip`, new Int8Array(packed.buffer));
+          done++;
+        } catch (err) {
+          console.error(err);
+          skipped.push(d.name);
+        }
+      }
+      if (!done) { toast('None of the drives could be converted' + (skipped.length ? `: ${skipped.join(', ')}` : '.')); return; }
+      const bytes = zip.finish();
+      const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      saveBlob(new Blob([new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)], { type: 'application/zip' }), `SignalProbe-TAK-coverage-line-${day}.zip`);
+      const excluded = state.drives.length - drives.length;
+      toast(`Converted ${done} drive${done === 1 ? '' : 's'} to TAK packages with the coverage line.` +
+        (excluded ? ` ${excluded} excluded left out.` : '') + (skipped.length ? ` Skipped: ${skipped.join(', ')}.` : ''));
+    } finally { setBusy(null); }
   }
 
   // ---------------------------------------------------------------- Opening a drive
@@ -271,15 +311,39 @@
         const i = m.byTime.get(data); if (i != null) select(i, { pan: false });
       },
     });
+    // The Coverage Line, as in the TAK files: one colored line per stretch, shown by default. A tapped
+    // stretch says what it says in ATAK and moves the timeline to its start.
+    const cov = JSON.parse(m.drive.coverageLineJson());
+    // Cell lines first; the thinner satellite line on top shows blue inside a black No Service stretch.
+    for (const layer of [...cov.layers].sort((a, b) => (a.link === 'Satellite') - (b.link === 'Satellite'))) {
+      const group = L.layerGroup(layer.stretches.map((st) => {
+        const line = L.polyline(st.lonLat.map(([lon, lat]) => [lat, lon]),
+          { color: st.hex, weight: layer.width, opacity: 0.95, lineCap: 'round', lineJoin: 'round', className: 'coverage-line' });
+        line.bindTooltip(escapeHtml(st.name), { sticky: true });
+        line.on('click', (e) => {
+          L.popup().setLatLng(e.latlng).setContent(st.details.map(escapeHtml).join('<br>')).openOn(map);
+          const i = st.start != null ? m.byTime.get(st.start) : null;
+          if (i != null) select(i, { pan: false });
+        });
+        return line;
+      })).addTo(map);
+      mapLayers.push(group);
+      layerControl.addOverlay(group, `Coverage line: ${escapeHtml(layer.title)} <span class="count">${layer.stretches.length}</span>`);
+    }
+
     points.addTo(map);
     mapLayers.push(points);
     // The layer list keeps its export order (cell layers, then satellite, then Speed Test Layers).
+    // Signal dots start hidden, behind the Coverage Line; switch a layer's dots on for every reading.
     const linkOrder = { Cell: 0, Satellite: 1, Speed: 2 };
     const listed = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : linkOrder[a.link] - linkOrder[b.link]));
     for (const layer of listed) {
-      const toggle = points.toggleFor(ordered.indexOf(layer)).addTo(map);
+      const i = ordered.indexOf(layer);
+      const speed = layer.link === 'Speed';
+      const toggle = points.toggleFor(i);
+      if (speed) toggle.addTo(map); else points.setVisible(i, false);
       mapLayers.push(toggle);
-      layerControl.addOverlay(toggle, `${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
+      layerControl.addOverlay(toggle, `${speed ? '' : 'Dots: '}${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
     }
     mapLayers.push(track);
     cursor = L.circleMarker([0, 0], { pane: 'cursor', radius: 13, color: '#111', weight: 3, fill: false, opacity: 0 }).addTo(map);
@@ -791,8 +855,8 @@
       el('p', { class: 'muted', text: 'The same files the phone makes, with today\'s rules. A TAK package from here replaces the phone\'s copy in TAK.' }),
       el('div', { class: 'exports' },
         el('button', { onclick: () => download('GeoJSON', () => m.drive.geoJsonZip(), `${m.drive.fileBase}-GeoJSON.zip`) , text: 'GeoJSON (CalTopo, ArcGIS)' }),
-        el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth)' }),
-        el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}-TAK.zip`), text: 'TAK data package' })));
+        el('button', { onclick: () => download('KMZ', () => m.drive.kmzZip(), `${m.drive.fileBase}-KMZ.zip`), text: 'KMZ (TAK, Google Earth): coverage line' }),
+        el('button', { onclick: () => download('TAK package', () => m.drive.takPackage(), `${m.drive.fileBase}.zip`), text: 'TAK data package: coverage line' })));
   }
 
   // Speed Tests on this drive: a count per verdict for each Speed Profile, then each test.
@@ -1692,6 +1756,7 @@ Reading Spacing: SPACING_RULE.
     $('#show-drives').addEventListener('change', (e) => setPref({ drives: e.target.checked }));
     $('#show-details').addEventListener('change', (e) => setPref({ details: e.target.checked }));
     $('#show-timeline').addEventListener('change', (e) => setPref({ timeline: e.target.checked }));
+    $('#convert-tak').addEventListener('click', convertAllForTak);
     $('#hide-excluded').addEventListener('change', (e) => { setPref({ hideExcluded: e.target.checked }); renderDriveList(); });
     $('#reset-layout').addEventListener('click', () => setPref({ drives: true, details: true, timeline: true, timelineHeight: null }));
     $('#toggle-drives').addEventListener('click', () => setPref({ drives: !prefs.drives }));

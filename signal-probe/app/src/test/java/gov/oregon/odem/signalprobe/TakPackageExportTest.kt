@@ -28,8 +28,9 @@ class TakPackageExportTest {
 
         val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
-        assertEquals(listOf("SignalProbe-20261203-190000-TAK.zip"), r.files.map { it.name })
-        assertEquals(listOf(8), r.pointsPerFile)   // 4 points x 2 SIMs
+        assertEquals(listOf("2026-12-03_1900_Lane_SignalProbe.zip"), r.files.map { it.name })
+        assertEquals(listOf(0), r.pointsPerFile)   // TAK files: the coverage line alone, no dots
+        assertEquals(listOf(2), r.linesPerFile)    // one stretch per SIM
 
         ZipFile(r.files[0]).use { zip ->
             val manifest = zip.getEntry("MANIFEST/manifest.xml")
@@ -44,7 +45,7 @@ class TakPackageExportTest {
                 p.getAttribute("name") to p.getAttribute("value")
             }
             assertEquals(TakPackageExport.packageUid(run), cfg["uid"])
-            assertEquals("Signal Probe 20261203-190000 (SIM 1 AT&T, SIM 2 FirstNet)", cfg["name"])
+            assertEquals("2026-12-03 1900 Lane", cfg["name"])
 
             // Every manifest entry exists in the zip, and every KMZ is listed.
             val contents = doc.getElementsByTagName("Content")
@@ -58,7 +59,7 @@ class TakPackageExportTest {
                 val ps = (contents.item(c) as Element).getElementsByTagName("Parameter")
                 (0 until ps.length).map { ps.item(it) as Element }.first { it.getAttribute("name") == "name" }.getAttribute("value")
             }
-            assertEquals(listOf("SIM 1 AT&T · Cell", "SIM 2 FirstNet · Cell"), shownNames)
+            assertEquals(listOf("2026-12-03 1900 · SIM 1 AT&T · Cell", "2026-12-03 1900 · SIM 2 FirstNet · Cell"), shownNames)
         }
     }
 
@@ -69,11 +70,12 @@ class TakPackageExportTest {
 
         val r = TakPackageExport.export(run, tmp.newFolder("out"))
 
-        assertEquals("SignalProbe-Hwy-20-Sweet-Home-20261203-190000-TAK.zip", r.files[0].name)
+        assertEquals("2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe.zip", r.files[0].name)
         ZipFile(r.files[0]).use { zip ->
             val xml = zip.getInputStream(zip.getEntry("MANIFEST/manifest.xml")).reader().readText()
-            assertTrue(xml.contains("value=\"Hwy 20 Sweet Home (SIM 1 AT&amp;T, SIM 2 FirstNet)\""))
-            assertTrue(zip.entries().toList().any { it.name.endsWith("/SignalProbe-Hwy-20-Sweet-Home-20261203-190000-SIM1-AT-T-Cell.kmz") })
+            assertTrue(xml, xml.contains("value=\"2026-12-03 1900 Lane Hwy 20 Sweet Home\""))
+            assertTrue(xml, xml.contains("value=\"2026-12-03 1900 · SIM 1 AT&amp;T · Cell\""))
+            assertTrue(zip.entries().toList().any { it.name.endsWith("/2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe_SIM1-AT-T-Cell.kmz") })
         }
     }
 
@@ -101,14 +103,14 @@ class TakPackageExportTest {
         val out = tmp.newFolder("out")
 
         val tak = TakPackageExport.export(run, out)
-        assertEquals(listOf(8 + 2 + 1), tak.pointsPerFile)
+        assertEquals(listOf(2 + 1), tak.pointsPerFile)   // TAK files: no signal dots, but every speed test
         ZipFile(tak.files[0]).use { zip ->
             val kmz = zip.entries().toList().map { it.name.substringAfter('/') }.filter { it.endsWith(".kmz") }.sorted()
             assertEquals(listOf(
-                "SignalProbe-20261203-190000-SIM1-AT-T-Cell.kmz",
-                "SignalProbe-20261203-190000-SIM1-AT-T-Speed-Standard.kmz",
-                "SignalProbe-20261203-190000-SIM1-AT-T-Speed-Video-Uplink.kmz",
-                "SignalProbe-20261203-190000-SIM2-FirstNet-Cell.kmz"), kmz)
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Cell.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Speed-Standard.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM1-AT-T-Speed-Video-Uplink.kmz",
+                "2026-12-03_1900_Lane_SignalProbe_SIM2-FirstNet-Cell.kmz"), kmz)
         }
 
         val geo = GeoJsonExport.export(run, out)

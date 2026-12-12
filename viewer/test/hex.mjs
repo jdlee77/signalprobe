@@ -58,7 +58,8 @@ const files = {
   // November, on the seat: -110 dBm, the same dead spot, and it stops sooner (the last hexes have one drive).
   'SignalProbe-Nov-seat-20261110-090000.zip': makeDrive({ name: 'Nov seat', seconds: 260, placement: 'Seat/console', start: '2026-11-10T17:00:00Z', dbm: -110, noService: [200, 240] }),
   // In a bag: -125 dBm. Left out unless Pocket/bag is chosen.
-  'SignalProbe-Bag-20261205-090000.zip': makeDrive({ name: 'Bag', seconds: 300, placement: 'Pocket/bag', start: '2026-12-05T17:00:00Z', dbm: -125 }),
+  // Named as raw drives are from app 0.21.0 (date first); the others keep the older name.
+  '2026-12-05_090000_Bag.zip': makeDrive({ name: 'Bag', seconds: 300, placement: 'Pocket/bag', start: '2026-12-05T17:00:00Z', dbm: -125 }),
   // Excluded by a drive test lead: -60 dBm everywhere, which must never show.
   'SignalProbe-Excluded-20261206-090000.zip': makeDrive({ name: 'Excluded', seconds: 300, placement: 'Dash mount', start: '2026-12-06T17:00:00Z', dbm: -60 }),
   'SignalProbe-Excluded-20261206-090000.review.json': new TextEncoder().encode(JSON.stringify({
@@ -220,6 +221,24 @@ const [mapDl] = await Promise.all([page.waitForEvent('download'), page.click('te
 const mapJson = JSON.parse(readFileSync(await mapDl.path(), 'utf8'));
 sums = await all();
 check(mapJson.features.length === sums.length && mapJson.features[0].geometry.type === 'Polygon', `"This map" saves the hexes on screen (${mapJson.features.length})`);
+
+// Convert all drives for TAK: one TAK package per drive with the coverage line, the excluded one left out.
+const [takDl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('#convert-tak')]);
+const takPath = join(out, 'tak-convert-all.zip');
+await takDl.saveAs(takPath);
+const conv = JSON.parse(execFileSync('python3', ['-I', '-c', `
+import zipfile, json, sys, io
+z = zipfile.ZipFile(sys.argv[1])
+out = {}
+for n in z.namelist():
+    pkg = zipfile.ZipFile(io.BytesIO(z.read(n)))
+    kmz = [m for m in pkg.namelist() if m.endswith('.kmz')]
+    kml = ''.join(zipfile.ZipFile(io.BytesIO(pkg.read(m))).read('doc.kml').decode() for m in kmz)
+    out[n] = {'manifest': 'MANIFEST/manifest.xml' in pkg.namelist(), 'lines': kml.count('<LineString>')}
+print(json.dumps(out))`, takPath]).toString());
+const names = Object.keys(conv);
+check(names.length === 3 && !names.some((n) => /Excluded/.test(n)), `Convert all drives for TAK makes one package per drive, excluded left out (${names.join(', ')})`);
+check(Object.values(conv).every((c) => c.manifest && c.lines > 0), 'each converted package is a TAK data package drawn as a coverage line');
 
 // Back to one drive.
 await page.click('.mode[data-mode=drive]');
