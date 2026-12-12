@@ -6,21 +6,23 @@ import java.util.UUID
 /**
  * The Live Feed (CONTEXT.md): during a Drive, one Live Update per Map Layer each time the vehicle has
  * moved the chosen distance (Live Spacing), sent at once when Service Status or Link Type changes, and
- * one Catch-up Update after the phone could not send. Spacing by distance, not time, keeps a parked or
- * slow vehicle from stacking Trail Points on one spot. Plain Kotlin: the service feeds it one second at a
+ * one Catch-up Update after the phone could not send. Each update moves the Radio's Live Marker and
+ * redraws its Coverage Line ([LiveLine]) up to where the vehicle is, so TAK maps show the same colored
+ * line as the saved files, growing behind the marker. Spacing by distance, not time, keeps a parked
+ * vehicle from sending again and again. Plain Kotlin: the service feeds it one second at a
  * time on a background thread.
  *
  * @param now clock in milliseconds (a parameter so tests can drive time)
  */
 class LiveFeed(
-    /** Live Spacing: a new Trail Point after the vehicle moves this many meters. */
+    /** Live Spacing: a new Live Update (and a longer line) after the vehicle moves this many meters. */
     private val spacingM: Double,
     private val mission: String?,
     private val sender: CotSender,
     private val now: () -> Long = System::currentTimeMillis,
     /** Random per Drive: identifies the Drive's points to the TAK server without naming anyone. */
     private val driveId: String = UUID.randomUUID().toString().take(8),
-    /** How long Trail Points stay on TAK maps, chosen by the driver at Start (Problem Points stay at least 12 hours). */
+    /** How long the Coverage Line stays on TAK maps, chosen by the driver at Start (Problem Points stay at least 12 hours). */
     private val keepMs: Long = DEFAULT_KEEP_MIN * 60_000L,
 ) {
     companion object {
@@ -29,15 +31,13 @@ class LiveFeed(
          * last update, so a finished Drive's markers leave the map.
          */
         const val MARKER_LIFE_MS = 15 * 60 * 1000L
-        /** While parked, the Live Marker is refreshed this often (no Trail Point), so it doesn't fade. */
+        /** While parked, the Live Marker is refreshed this often, so it doesn't fade. */
         const val HEARTBEAT_MS = 5 * 60 * 1000L
-        /** A change of service leaves a Trail Point only this far from the last one, so a flickering signal at a stop can't stack them. */
-        const val MIN_TRAIL_GAP_M = 30.0
         /** A marker whose Radio stopped (the phone left satellite) fades this soon after its last update. */
         const val ENDED_MARKER_LIFE_MS = 60 * 1000L
         /** Problem Points (lost service, emergency only, onto satellite, Catch-up Updates) stay this long. */
         const val PROBLEM_LIFE_MS = 12 * 60 * 60 * 1000L
-        /** How long Trail Points stay, in minutes: the driver's choices at Start. */
+        /** How long the Coverage Line stays, in minutes: the driver's choices at Start. */
         val KEEP_CHOICES_MIN = listOf(15, 60, 12 * 60, 24 * 60, 7 * 24 * 60)
         const val DEFAULT_KEEP_MIN = 12 * 60
 
@@ -80,14 +80,15 @@ class LiveFeed(
         val layer: String = props.optString("layer")
     }
 
-    private class Layer {
+    private inner class Layer(key: String) {
         val samples = mutableListOf<Sample>()
+        val line = LiveLine("signalprobe-$driveId-${slug(key)}")
         var lastSentStatus: ServiceStatus? = null
         var lastSentAt = 0L
         /** The problem this Radio last left a Problem Point for, until it is back in service. */
         var marked: ServiceStatus? = null
         var satelliteMarked = false
-        /** Where this Radio's last Trail Point was left. */
+        /** Where this Radio's last Live Update was sent from. */
         var trailLat = Double.NaN
         var trailLon = Double.NaN
     }
@@ -101,6 +102,11 @@ class LiveFeed(
     private val layers = linkedMapOf<String, Layer>()
     private var seq = 0
     private var gap: Gap? = null
+    /**
+     * Coverage Line stretches waiting to reach TAK, by uid, newest shape only. Kept until sent, so a
+     * stretch drawn while the phone couldn't send (often a dead zone) still reaches the map afterwards.
+     */
+    private val unsentLines = linkedMapOf<String, Out>()
 
     @Volatile var sent = 0
         private set
@@ -123,8 +129,12 @@ class LiveFeed(
             val s = Sample(props, lat, lon, accuracyM, t)
             seen += s.layer
             val isNew = s.layer !in layers
-            val layer = layers.getOrPut(s.layer) { Layer() }
+            val layer = layers.getOrPut(s.layer) { Layer(s.layer) }
             layer.samples += s
+            val satellite = props.optString("linkType") == "Satellite"
+            layer.line.add(lat, lon, t, props.optString("time").takeIf { it.isNotEmpty() },
+                hex = if (satellite) MapStyle.SATELLITE_LINE_HEX else props.optString("marker-color", MapStyle.NO_SERVICE_HEX),
+                label = if (satellite) "Satellite link" else props.optString("colorBand"))
             gap?.let { g -> g.seconds.getOrPut(s.layer) { linkedMapOf() }.merge(s.status, 1, Int::plus) }
             val changed = isNew || (layer.lastSentStatus != null && layer.lastSentStatus != s.status)
             if (changed && t - layer.lastSentAt >= MIN_CHANGE_GAP_MS) urgent += s.layer
@@ -132,7 +142,7 @@ class LiveFeed(
         // A layer that stopped (the phone left satellite) sends its last update now, then is forgotten.
         val ended = layers.keys.filter { it !in seen }
         ended.forEach { key ->
-            layers[key]?.let { if (it.samples.isNotEmpty()) flush(key, it, trail = moved(it) >= MIN_TRAIL_GAP_M, ending = true) }
+            layers[key]?.let { it.line.close(); if (it.samples.isNotEmpty()) flush(key, it, ending = true) else { queueLines(key, it); deliver(emptyList()) } }
             layers.remove(key)
         }
 
@@ -140,9 +150,9 @@ class LiveFeed(
             if (layer.samples.isEmpty()) continue
             val moved = moved(layer)
             when {
-                key in urgent -> flush(key, layer, trail = moved >= MIN_TRAIL_GAP_M, urgent = true)
-                moved >= spacingM -> flush(key, layer, trail = true)
-                t - layer.lastSentAt >= HEARTBEAT_MS -> flush(key, layer, trail = false)
+                key in urgent -> flush(key, layer, urgent = true)
+                moved >= spacingM -> flush(key, layer)
+                t - layer.lastSentAt >= HEARTBEAT_MS -> flush(key, layer)
             }
         }
         // Updates come from distance, so a parked phone may send nothing for minutes: retry a waiting
@@ -150,36 +160,52 @@ class LiveFeed(
         gap?.let { g ->
             if (t - g.lastTry >= RETRY_MS) {
                 deliver(emptyList())
-                if (gap == null) layers.forEach { (key, layer) -> if (layer.samples.isNotEmpty()) flush(key, layer, trail = false) }
+                if (gap == null) layers.forEach { (key, layer) -> if (layer.samples.isNotEmpty()) flush(key, layer) }
             }
         }
     }
 
-    /** Meters from this Radio's last Trail Point to its latest position; infinite before the first. */
+    /** Meters from where this Radio's last Live Update was sent to its latest position; infinite before the first. */
     private fun moved(layer: Layer): Double {
         val s = layer.samples.lastOrNull() ?: return 0.0
         return if (layer.trailLat.isNaN()) Double.POSITIVE_INFINITY
             else MapPoints.metersBetween(layer.trailLat, layer.trailLon, s.lat, s.lon)
     }
 
-    private fun flush(key: String, layer: Layer, trail: Boolean, ending: Boolean = false, urgent: Boolean = false) {
+    private fun flush(key: String, layer: Layer, ending: Boolean = false, urgent: Boolean = false) {
         val samples = layer.samples.toList()
         layer.samples.clear()
         val rep = representative(samples)
         val last = samples.last()
         val marker = update(key, rep, last, samples, ending)
-        val points = mutableListOf<CotPoint>()
-        // The Trail Point stays where this update was; the Live Marker moves on and is drawn on top.
-        if (trail) {
-            points += marker.copy(uid = "${marker.uid}-t${++seq}", staleMs = keepMs, extra = marker.extra + ("trail" to "true"), showLabel = false)
-            layer.trailLat = last.lat; layer.trailLon = last.lon
-        }
-        points += marker
-        problem(key, layer, rep, last)?.let { points += it }
+        // The line goes first (deliver sends queued lines before points), so the Live Marker is drawn on top.
+        queueLines(key, layer)
+        val out = mutableListOf<Out>()
+        layer.trailLat = last.lat; layer.trailLon = last.lon
+        out += Out(marker.xml(), marker.timeMs, marker.lat, marker.lon)
+        problem(key, layer, rep, last)?.let { out += Out(it.xml(), it.timeMs, it.lat, it.lon) }
         layer.lastSentStatus = rep.status
         layer.lastSentAt = last.timeMs
-        deliver(points, urgent)
+        deliver(out, urgent)
     }
+
+    /** Queues the Radio's Coverage Line stretches that changed since its last update, as TAK lines. */
+    private fun queueLines(key: String, layer: Layer) = layer.line.changed().forEach { s ->
+        val details = DriveExports.lineDetails(s.label, s.lengthM, key, s.startIso, s.endIso)
+        val satellite = s.hex == MapStyle.SATELLITE_LINE_HEX
+        val line = CotLine(
+            uid = s.uid, points = s.points.toList(), colorHex = s.hex,
+            widthPx = if (satellite) MapStyle.SATELLITE_LINE_WIDTH else MapStyle.LINE_WIDTH,
+            label = details.first(), remarks = details.joinToString("\n"),
+            timeMs = now(), staleMs = keepMs, mission = mission,
+            extra = mapOf("layer" to key, "coverage" to s.label, "lengthM" to Math.round(s.lengthM).toString(),
+                "dateCaptured" to DriveClock.dateCaptured(s.startIso), "coverageLine" to "true"),
+        )
+        unsentLines[s.uid] = Out(line.xml(), line.timeMs, s.points.last().first, s.points.last().second)
+    }
+
+    /** One message to send, with where and when it was, for a Catch-up Update if it can't go. */
+    private class Out(val xml: String, val timeMs: Long, val lat: Double, val lon: Double)
 
     /**
      * A Problem Point when this Radio newly lost service, fell to emergency only, or went onto
@@ -228,7 +254,7 @@ class LiveFeed(
         val p = rep.props
         val satellite = p.optString("linkType") == "Satellite"
         val sim = key.substringBefore(" · ")
-        // Short, so it doesn't cover the trail; the coverage is the dot's color and in the details.
+        // Short, so it doesn't cover the line; the coverage is the dot's color and in the details.
         val label = if (satellite) "$sim · Satellite" else sim
         val without = samples.count { it.status == ServiceStatus.NO_SERVICE }
         val remarks = buildString {
@@ -253,7 +279,7 @@ class LiveFeed(
 
     /** Sends a marker update (and any Problem Point), or folds them into the gap while the phone can't send. */
     /** @param urgent a change of service, often the moment signal returns: try at once instead of waiting [RETRY_MS] */
-    private fun deliver(points: List<CotPoint>, urgent: Boolean = false) {
+    private fun deliver(points: List<Out>, urgent: Boolean = false) {
         val t = now()
         val g = gap
         if (g != null) {
@@ -262,8 +288,19 @@ class LiveFeed(
             if (!sender.send(catchUp(g, t).xml())) return
             gap = null; gapStartMs = 0L; sent++
         }
+        val lines = unsentLines.entries.iterator()
+        while (lines.hasNext()) {
+            val line = lines.next().value
+            if (!sender.send(line.xml)) {
+                gap = Gap(line.timeMs, line.lat, line.lon).also { it.lastTry = t }
+                gapStartMs = line.timeMs
+                return
+            }
+            sent++; lastSentMs = t
+            lines.remove()
+        }
         for (point in points) {
-            if (sender.send(point.xml())) {
+            if (sender.send(point.xml)) {
                 sent++; lastSentMs = t
             } else {
                 gap = Gap(point.timeMs, point.lat, point.lon).also { it.lastTry = t }

@@ -12,13 +12,15 @@ class LiveFeedTest {
     private var lat = 44.5
     private val feed = LiveFeed(250.0, "Drive Test", { xml -> if (online) { sent += xml; true } else false }, { clock }, "d1",
         keepMs = 60 * 60_000L)
-    /** The moving Live Marker updates only, without Trail and Problem Points. */
-    private val markers get() = sent.filter { attr(it, "trail") == null && attr(it, "problem") == null && attr(it, "catchUp") == null }
+    /** The moving Live Marker updates only, without the Coverage Line and Problem Points. */
+    private val markers get() = sent.filter { attr(it, "coverageLine") == null && attr(it, "problem") == null && attr(it, "catchUp") == null }
+    private val lines get() = sent.filter { attr(it, "coverageLine") == "true" }
 
     private fun cell(status: String, dbm: Int?, strength: String = "Fair", color: String = "#E20074") = JSONObject()
         .put("layer", "SIM 1 T-Mobile · Cell").put("serviceStatus", status).put("strength", strength)
         .put("signalDbm", dbm ?: JSONObject.NULL).put("linkType", "Terrestrial").put("marker-color", color)
-        .put("description", "Home around town\nSIM 1 T-Mobile · Cell")
+        .put("description", "Home around town\nSIM 1 T-Mobile · Cell").put("colorBand", if (dbm == null) "No service" else "Fair (-90 to -105 dBm)")
+        .put("time", CotPoint.iso(clock))
     private val sat = JSONObject().put("layer", "SIM 1 T-Mobile · Satellite").put("serviceStatus", "In Service")
         .put("strength", "Satellite level 2 of 4").put("linkType", "Satellite").put("marker-color", MapStyle.SATELLITE_HEX)
 
@@ -42,15 +44,15 @@ class LiveFeedTest {
         assertTrue(sent.all { it.contains("<dest mission=\"Drive Test\"/>") })
     }
 
-    @Test fun aParkedVehicleLeavesOneTrailPointAndKeepsItsMarkerAlive() {
+    @Test fun aParkedVehicleDrawsNoLineAndKeepsItsMarkerAlive() {
         seconds(20 * 60, cell("In Service", -100))
-        assertEquals(1, sent.count { attr(it, "trail") == "true" })   // no pile of dots at the stop
+        assertEquals(0, lines.size)                                    // nothing to draw at a stop
         assertEquals(4, markers.size)                                  // the first, then every 5 minutes
         val last = markers.last()
         assertEquals(CotPoint.iso(1_000_000L + 15 * 60_000L + LiveFeed.MARKER_LIFE_MS), attr(last, "stale"))
-        // Service lost while parked: the marker and a Problem Point, but no extra Trail Point on the same spot.
+        // Service lost while parked: the marker and a Problem Point, but still no line.
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(1, sent.count { attr(it, "trail") == "true" })
+        assertEquals(0, lines.size)
         assertEquals(1, sent.count { attr(it, "problem") == "No service" })
         assertEquals(listOf("Off", "100 m", "250 m", "500 m", "1 km"), LiveFeed.SPACINGS_M.map { LiveFeed.spacingLabel(it) })
     }
@@ -59,8 +61,9 @@ class LiveFeedTest {
         seconds(10, cell("In Service", -100), mps = 10.0)
         val before = sent.size
         seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
-        assertEquals(before + 3, sent.size)                      // a Trail Point, the marker update and a Problem Point
-        assertEquals(listOf("No Service", "No Service", "No Service"), sent.takeLast(3).map { attr(it, "serviceStatus") })
+        assertEquals(before + 3, sent.size)                      // the line up to here, the marker update and a Problem Point
+        assertEquals("true", attr(sent[before], "coverageLine"))
+        assertEquals(listOf("No Service", "No Service"), sent.takeLast(2).map { attr(it, "serviceStatus") })
         // Flickering back and forth within 5 s doesn't flood the server.
         seconds(1, cell("In Service", -100)); seconds(1, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX))
         assertEquals(before + 3, sent.size)
@@ -128,17 +131,52 @@ class LiveFeedTest {
         assertEquals(CotPoint.iso(clock - 2000 + LiveFeed.ENDED_MARKER_LIFE_MS), attr(last, "stale"))   // its last second
     }
 
-    @Test fun eachUpdateLeavesATrailPointForTheChosenTime() {
+    @Test fun eachUpdateRedrawsTheCoverageLineLongerForTheChosenTime() {
         seconds(65, cell("In Service", -100), mps = 26.0)
-        val trail = sent.filter { attr(it, "trail") == "true" }
-        assertEquals(markers.size, trail.size)                       // one Trail Point per marker update
-        // Trail Points draw with no text, so a zoomed-out trail isn't covered by labels.
-        assertTrue(trail.all { attr(it, "callsign") == "" && it.contains("<labels_on value=\"false\"/>") })
+        assertTrue(lines.size >= 6)
+        // One stretch of one color: the same line sent again, longer each time, not a new line each update.
+        assertEquals(setOf("signalprobe-d1-sim-1-t-mobile-cell-l1"), lines.map { attr(it, "uid") }.toSet())
+        val counts = lines.map { Regex("<link point=").findAll(it).count() }
+        assertEquals(counts.sorted(), counts)
+        assertTrue(counts.last() > 60)                                   // a corner every 20 m over ~1.7 km
+        val last = lines.last()
+        assertEquals("u-d-f", attr(last, "type"))
+        assertTrue(last.contains("<strokeColor value=\"${(0xFF000000.toInt() or 0xE20074)}\"/>") && last.contains("<strokeWeight value=\"6.0\"/>"))
+        assertTrue(last.contains("<labels_on value=\"false\"/>"))   // no text along the line
+        assertTrue(last.take(300), Regex("callsign=\"Fair \\(-90 to -105 dBm\\) · 1\\.[0-9] km\"").containsMatchIn(last))
+        assertTrue(last.contains("Captured ") && last.contains(" UTC</remarks>"))
+        assertEquals(CotPoint.iso(java.time.Instant.parse(attr(last, "time")).toEpochMilli() + 60 * 60_000L), attr(last, "stale"))
+        // The line goes first, so the Live Marker is drawn on top of it.
+        assertTrue(sent.indexOf(last) < sent.indexOf(markers.last()))
         assertTrue(markers.none { it.contains("labels_on") })
-        assertEquals(trail.size, trail.map { attr(it, "uid") }.toSet().size)   // each its own point
-        assertEquals(CotPoint.iso(1_000_000L + 60 * 60_000L), attr(trail[0], "stale"))
         assertTrue(LiveFeed.KEEP_CHOICES_MIN.contains(LiveFeed.DEFAULT_KEEP_MIN))
         assertEquals(listOf("15 min", "1 h", "12 h", "24 h", "7 days"), LiveFeed.KEEP_CHOICES_MIN.map { LiveFeed.keepLabel(it) })
+    }
+
+    @Test fun losingServiceStartsABlackStretch() {
+        seconds(30, cell("In Service", -100), mps = 26.0)
+        seconds(30, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), mps = 26.0)
+        val uids = lines.map { attr(it, "uid") }.distinct()
+        assertEquals(listOf("signalprobe-d1-sim-1-t-mobile-cell-l1", "signalprobe-d1-sim-1-t-mobile-cell-l2"), uids)
+        val black = lines.last { attr(it, "uid") == uids[1] }
+        assertTrue(black.contains("<strokeColor value=\"${0xFF000000.toInt()}\"/>"))
+        assertTrue(attr(black, "callsign")!!.startsWith("No service · "))
+        // The black stretch starts where the magenta one ended: no break between them.
+        val firstEnd = Regex("<link point=\"([^\"]+)\"/>").findAll(lines.last { attr(it, "uid") == uids[0] }).last().groupValues[1]
+        val blackStart = Regex("<link point=\"([^\"]+)\"/>").find(black)!!.groupValues[1]
+        assertEquals(firstEnd, blackStart)
+    }
+
+    @Test fun aLineDrawnWhileThePhoneCouldNotSendArrivesWhenSignalReturns() {
+        seconds(30, cell("In Service", -100), mps = 26.0)
+        online = false
+        seconds(40, cell("No Service", null, "No service", MapStyle.NO_SERVICE_HEX), mps = 26.0)
+        online = true
+        seconds(40, cell("In Service", -100), mps = 26.0)
+        val black = lines.filter { it.contains("<strokeColor value=\"${0xFF000000.toInt()}\"/>") }
+        assertTrue(black.isNotEmpty())
+        assertTrue(attr(black.last(), "callsign")!!.startsWith("No service · 1."))   // the whole ~1 km dead zone
+        assertEquals(1, sent.count { attr(it, "catchUp") == "true" })
     }
 
     @Test fun problemPointsStayAtLeastAsLongAsTheTrail() {

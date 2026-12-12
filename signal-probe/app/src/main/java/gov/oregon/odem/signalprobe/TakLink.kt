@@ -32,7 +32,7 @@ data class CotPoint(
     /** Plain values for anyone reading the raw message; ATAK ignores elements it doesn't know. */
     val extra: Map<String, String> = emptyMap(),
     /**
-     * False for Trail Points: no text next to the dot, so a zoomed-out trail stays readable. Tapping
+     * False: no text next to the dot, so a zoomed-out map stays readable. Tapping
      * still shows the remarks.
      */
     val showLabel: Boolean = true,
@@ -81,6 +81,51 @@ data class CotPoint(
         fun iso(ms: Long): String = synchronized(fmt) { fmt.format(Date(ms)) }
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace("\"", "&quot;").replace("'", "&apos;").replace("\n", "&#10;")
+    }
+}
+
+/**
+ * One stretch of the Coverage Line on a TAK map, as a CoT drawing line (type u-d-f, what ATAK's own
+ * drawing tool sends). Sent again under the same [uid] as it grows, so TAK redraws it longer rather
+ * than adding another line. No text on the map; tapping it shows [remarks].
+ */
+data class CotLine(
+    val uid: String,
+    /** (lat, lon), in driving order. */
+    val points: List<Pair<Double, Double>>,
+    /** "#RRGGBB" */
+    val colorHex: String,
+    val widthPx: Int,
+    /** The line's name, shown when it is tapped. */
+    val label: String,
+    val remarks: String,
+    val timeMs: Long,
+    val staleMs: Long,
+    val mission: String?,
+    val extra: Map<String, String> = emptyMap(),
+) {
+    fun xml(): String {
+        val argb = (0xFF000000.toInt() or colorHex.removePrefix("#").toInt(16)).toString()
+        fun f(d: Double) = "%.7f".format(Locale.US, d)
+        val (lat0, lon0) = points.first()
+        return buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+            append("<event version=\"2.0\" uid=\"${CotPoint.esc(uid)}\" type=\"u-d-f\" how=\"h-e\"")
+            append(" time=\"${CotPoint.iso(timeMs)}\" start=\"${CotPoint.iso(timeMs)}\" stale=\"${CotPoint.iso(timeMs + staleMs)}\">")
+            append("<point lat=\"${f(lat0)}\" lon=\"${f(lon0)}\" hae=\"9999999.0\" ce=\"9999999.0\" le=\"9999999.0\"/>")
+            append("<detail>")
+            for ((lat, lon) in points) append("<link point=\"${f(lat)},${f(lon)}\"/>")
+            append("<strokeColor value=\"$argb\"/><strokeWeight value=\"$widthPx.0\"/><strokeStyle value=\"solid\"/>")
+            append("<contact callsign=\"${CotPoint.esc(label)}\"/><labels_on value=\"false\"/>")
+            append("<remarks>${CotPoint.esc(remarks)}</remarks>")
+            if (extra.isNotEmpty()) {
+                append("<__signalprobe")
+                extra.forEach { (k, v) -> append(" $k=\"${CotPoint.esc(v)}\"") }
+                append("/>")
+            }
+            mission?.let { append("<marti><dest mission=\"${CotPoint.esc(it)}\"/></marti>") }
+            append("</detail></event>")
+        }
     }
 }
 

@@ -380,12 +380,12 @@ class MainActivity : Activity() {
             check(keepChoices.indexOf(prefs.getInt("liveKeepMin", LiveFeed.DEFAULT_KEEP_MIN)).coerceAtLeast(0) + 1)
             for (i in 0 until childCount) getChildAt(i).isEnabled = tak != null
         }
-        val keepLabel = sectionLabel("KEEP THE TRAIL ON TAK MAPS FOR")
+        val keepLabel = sectionLabel("KEEP THE COVERAGE LINE ON TAK MAPS FOR")
         val liveHint = TextView(this).apply {
             textSize = 13f; alpha = 0.7f
             text = if (tak == null) "Set up TAK first (TAK button at the top) to send coverage live."
-                else "Each SIM is one moving dot that leaves a coverage dot every time you drive the distance above, so dots " +
-                    "never pile up while you're stopped. Places where service dropped stay at least 12 hours. " +
+                else "Each SIM is one moving dot drawing a line colored by coverage behind it, longer each time you drive the " +
+                    "distance above. Places where service dropped stay at least 12 hours. " +
                     "At Stop, the whole drive is posted to the ${tak.mission} mission in Data Sync" +
                     (tak.channel?.let { " (channel $it)" } ?: "") + ". " +
                     "Everyone in the mission can see it. Name the route, not people."
@@ -432,7 +432,7 @@ class MainActivity : Activity() {
                     text = "Used to name the SIM on every map. Dot colors show coverage, not the carrier."
                 }, spaced(4))
             }
-            addView(sectionLabel("LIVE FEED TO TAK: A DOT EVERY"), spaced(20))
+            addView(sectionLabel("LIVE FEED TO TAK: UPDATE EVERY"), spaced(20))
             addView(liveGroup, spaced(4))
             addView(keepLabel, spaced(10))
             addView(keepGroup, spaced(4))

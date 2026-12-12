@@ -36,9 +36,9 @@ class LiveReplay {
         println("REPLAY byLayer=" + sent.groupingBy { attr(it, "layer") ?: "catch-up" }.eachCount())
         println("REPLAY catchUps=" + sent.filter { attr(it, "catchUp") == "true" }.map { attr(it, "callsign") })
         println("REPLAY labels=" + sent.groupingBy { attr(it, "callsign") }.eachCount())
-        // Trail Points left within 25 m of the one before (stacked on the map).
-        val trail = sent.filter { attr(it, "trail") == "true" }.map { attr(it, "lat")!!.toDouble() to attr(it, "lon")!!.toDouble() }
-        val stacked = trail.zipWithNext().count { (a, b) -> MapPoints.metersBetween(a.first, a.second, b.first, b.second) < 25 }
-        println("REPLAY trailPoints=${trail.size} stackedWithin25m=$stacked")
+        // The Coverage Line: how many stretches, how often they were resent, and the biggest message.
+        val lines = sent.filter { attr(it, "coverageLine") == "true" }
+        println("REPLAY lineMessages=${lines.size} stretches=${lines.map { attr(it, "uid") }.toSet().size} " +
+            "maxLineBytes=${lines.maxOfOrNull { it.length } ?: 0} colors=${lines.groupBy { attr(it, "uid") }.values.map { Regex("strokeColor value=\"(-?\\d+)\"").find(it.last())!!.groupValues[1] }.groupingBy { it }.eachCount()}")
     }
 }
