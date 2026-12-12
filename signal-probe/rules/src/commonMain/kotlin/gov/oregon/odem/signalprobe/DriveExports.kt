@@ -135,8 +135,6 @@ object DriveExports {
         sb.append("</Placemark>\n")
     }
 
-    /** Line width in pixels: wide enough to read over a road on ATAK's maps. */
-    private const val LINE_WIDTH = 5
 
     /** KML colors are aabbggrr. */
     fun kmlColor(hex: String): String {
@@ -175,7 +173,7 @@ object DriveExports {
         // The color is written inside each line rather than shared by id: ATAK drew shared line
         // colors as plain white on a phone, and a color inside the line reaches it directly.
         sb.append("<Style><LineStyle><color>").append(kmlColor(s.hex)).append("</color><width>")
-            .append(LINE_WIDTH).append("</width></LineStyle></Style>")
+            .append(MapStyle.lineWidth(layer.link)).append("</width></LineStyle></Style>")
         sb.append("<ExtendedData>")
         for ((k, v) in lineData(layer, s))
             sb.append("<Data name=\"").append(k).append("\"><value>").append(esc(v)).append("</value></Data>")

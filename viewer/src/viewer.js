@@ -311,15 +311,39 @@
         const i = m.byTime.get(data); if (i != null) select(i, { pan: false });
       },
     });
+    // The Coverage Line, as in the TAK files: one colored line per stretch, shown by default. A tapped
+    // stretch says what it says in ATAK and moves the timeline to its start.
+    const cov = JSON.parse(m.drive.coverageLineJson());
+    // Cell lines first; the thinner satellite line on top shows blue inside a black No Service stretch.
+    for (const layer of [...cov.layers].sort((a, b) => (a.link === 'Satellite') - (b.link === 'Satellite'))) {
+      const group = L.layerGroup(layer.stretches.map((st) => {
+        const line = L.polyline(st.lonLat.map(([lon, lat]) => [lat, lon]),
+          { color: st.hex, weight: layer.width, opacity: 0.95, lineCap: 'round', lineJoin: 'round', className: 'coverage-line' });
+        line.bindTooltip(escapeHtml(st.name), { sticky: true });
+        line.on('click', (e) => {
+          L.popup().setLatLng(e.latlng).setContent(st.details.map(escapeHtml).join('<br>')).openOn(map);
+          const i = st.start != null ? m.byTime.get(st.start) : null;
+          if (i != null) select(i, { pan: false });
+        });
+        return line;
+      })).addTo(map);
+      mapLayers.push(group);
+      layerControl.addOverlay(group, `Coverage line: ${escapeHtml(layer.title)} <span class="count">${layer.stretches.length}</span>`);
+    }
+
     points.addTo(map);
     mapLayers.push(points);
     // The layer list keeps its export order (cell layers, then satellite, then Speed Test Layers).
+    // Signal dots start hidden, behind the Coverage Line; switch a layer's dots on for every reading.
     const linkOrder = { Cell: 0, Satellite: 1, Speed: 2 };
     const listed = [...m.layers.layers].sort((a, b) => (a.link === b.link ? a.slot - b.slot : linkOrder[a.link] - linkOrder[b.link]));
     for (const layer of listed) {
-      const toggle = points.toggleFor(ordered.indexOf(layer)).addTo(map);
+      const i = ordered.indexOf(layer);
+      const speed = layer.link === 'Speed';
+      const toggle = points.toggleFor(i);
+      if (speed) toggle.addTo(map); else points.setVisible(i, false);
       mapLayers.push(toggle);
-      layerControl.addOverlay(toggle, `${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
+      layerControl.addOverlay(toggle, `${speed ? '' : 'Dots: '}${escapeHtml(layer.title)} <span class="count">${layer.features.length}</span>`);
     }
     mapLayers.push(track);
     cursor = L.circleMarker([0, 0], { pane: 'cursor', radius: 13, color: '#111', weight: 3, fill: false, opacity: 0 }).addTo(map);

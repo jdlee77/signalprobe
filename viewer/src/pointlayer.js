@@ -19,6 +19,9 @@ const PointLayer = L.Renderer.extend({
     this._hits = null;
   },
 
+  /** Shows or hides one group without the layer list (for groups that start hidden). */
+  setVisible(i, visible) { this._groups[i].visible = visible; if (this._map) this._redraw(); },
+
   /** A layer for the layer list that shows or hides one group. */
   toggleFor(i) {
     const self = this;

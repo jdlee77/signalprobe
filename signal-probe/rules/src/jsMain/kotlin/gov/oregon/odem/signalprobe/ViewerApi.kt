@@ -75,6 +75,33 @@ class ViewerDrive(ticksJsonl: String, deviceJson: String?, metaJson: String?, va
         }),
     )).toString()
 
+    /**
+     * The Coverage Line, as in the KMZ and TAK package: one entry per signal layer,
+     * {"layers": [{"title", "slot", "link", "stretches": [{"hex", "name", "details": [line…],
+     * "start", "end", "lonLat": [[lon, lat]…]}]}]}. "details" is what a tapped line says in ATAK.
+     */
+    fun coverageLineJson(): String = JsonObject(mapOf(
+        "layers" to JsonArray(takCollected.layers.map { l ->
+            JsonObject(mapOf(
+                "title" to JsonPrimitive(l.title),
+                "slot" to JsonPrimitive(l.slot),
+                "link" to JsonPrimitive(l.link.label),
+                "width" to JsonPrimitive(MapStyle.lineWidth(l.link)),
+                "stretches" to JsonArray(l.lines.map { s ->
+                    val details = DriveExports.lineDetails(l, s)
+                    JsonObject(mapOf(
+                        "hex" to JsonPrimitive(s.hex),
+                        "name" to JsonPrimitive(details.first()),
+                        "details" to JsonArray(details.map { JsonPrimitive(it) }),
+                        "start" to js(s.start),
+                        "end" to js(s.end),
+                        "lonLat" to JsonArray(s.lonLat.map { (lon, lat) -> JsonArray(listOf(JsonPrimitive(lon), JsonPrimitive(lat))) }),
+                    ))
+                }),
+            ))
+        }),
+    )).toString()
+
     /** Every symbol the map uses, as {"<file name>": "<base64 PNG>"}: the same images as the KMZ. */
     fun iconsJson(): String = JsonObject(
         allLayers.flatMap { l -> l.points.map { it.symbol.icon } }.distinct()

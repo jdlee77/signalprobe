@@ -111,7 +111,7 @@ class CoverageLineTest {
         assertTrue("<Point>" !in kml && "icons/" !in kml, "no dots, no dot icons")
         assertTrue("Coverage line (3)" in kml)
         assertEquals(3, Regex("<LineString>").findAll(kml).count())
-        assertTrue("<LineStyle><color>ff00d6ff</color><width>5</width>" in kml, "yellow is ff00d6ff in KML's aabbggrr")
+        assertTrue("<LineStyle><color>ff00d6ff</color><width>6</width>" in kml, "yellow is ff00d6ff in KML's aabbggrr")
         assertTrue("<LineStyle><color>ff000000</color>" in kml, "No Service is a black line")
         // Each line carries its own color: ATAK on a phone drew shared (styleUrl) line colors as white.
         assertEquals(3, Regex("<Style><LineStyle>").findAll(kml).count())
