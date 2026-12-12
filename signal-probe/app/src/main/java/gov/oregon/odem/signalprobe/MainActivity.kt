@@ -1268,8 +1268,9 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "No map points: the recording has no GPS positions.", Toast.LENGTH_LONG).show()
                     return@post
                 }
-                val counts = result.pointsPerFile.joinToString(", ")
-                Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts points)", Toast.LENGTH_LONG).show()
+                val counts = if (result.linesPerFile.isNotEmpty()) "${result.linesPerFile.sum()} coverage line stretches"
+                else result.pointsPerFile.joinToString(", ") + " points"
+                Toast.makeText(this, "Saved ${uris.size} $format file(s) to Downloads/SignalProbe ($counts)", Toast.LENGTH_LONG).show()
                 if (format.startsWith("TAK")) Toast.makeText(this, "In ATAK: Import Manager → Local SD → Download/SignalProbe", Toast.LENGTH_LONG).show()
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "*/*"

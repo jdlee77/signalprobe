@@ -14,4 +14,4 @@ Because the carrier is no longer shown by color, its name matters more, and phon
 
 ## Update (app 0.21.0, viewer 0.12.0)
 
-KML placemarks now carry a name again: ATAK showed "Unnamed" and no details when a dot or coverage line was tapped. TAK files keep few dots now (only where the coverage line changes into or out of a dead zone or Degraded), so a name per dot no longer buries the map in text. Google Earth hides the dot names (LabelStyle scale 0). Trail Points on TAK keep their empty callsign.
+KML placemarks now carry a name again: ATAK showed "Unnamed" and no details when a dot or coverage line was tapped. TAK files now carry no coverage dots at all, only the coverage line (and any speed tests), so the names no longer bury the map in text. Google Earth hides point names (LabelStyle scale 0). Trail Points on TAK keep their empty callsign.

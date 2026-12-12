@@ -12,14 +12,15 @@ object TakPackageExport {
 
     fun packageUid(runDir: File): String = DriveNames.packageUid(runDir.name)
 
-    /** The Coverage Line with dots only at its edges, so a whole drive stays light on ATAK maps. */
+    /** The Coverage Line alone, no dots, so a whole drive stays light and clean on ATAK maps. */
     fun export(runDir: File, outDir: File): GeoJsonExport.Result {
         val c = GeoJsonExport.collect(runDir, MapPoints.Spacing.TAK)
         val speed = GeoJsonExport.speedLayers(runDir)
         val pkg = DriveExports.takPackage(c.shared, RunMeta.load(runDir).name, runDir.name, speed)
             ?: return GeoJsonExport.Result(emptyList(), emptyList(), c.skippedNoGps)
         val files = GeoJsonExport.write(outDir, listOf(pkg))
-        return GeoJsonExport.Result(files, listOf(GeoJsonExport.pointCounts(c, speed).sum()), c.skippedNoGps)
+        return GeoJsonExport.Result(files, listOf(GeoJsonExport.pointCounts(c, speed).sum()), c.skippedNoGps,
+            linesPerFile = listOf(c.shared.layers.sumOf { it.lines.size }))
     }
 
     /** @param contents pairs of (path inside the zip, display name) */

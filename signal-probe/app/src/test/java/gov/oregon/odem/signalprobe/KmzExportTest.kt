@@ -20,11 +20,11 @@ class KmzExportTest {
             "signal":{"ageMs":800,"parts":[$parts]},"display":{"networkType":13,"override":0}}]}""".replace("\n", " ")
     }
 
-    @Test fun writesValidKmzWithStrengthFoldersCoverageColorsAndEscapedText() {
+    @Test fun writesValidKmzWithOnlyTheColoredCoverageLineAndEscapedText() {
         val run = tmp.newFolder("20261203-190000")
         java.io.File(run, "ticks.jsonl").writeText(listOf(
             tick(0, "AT&T", 0, -85),   // strong
-            tick(1, "AT&T", 0, -120),  // degraded: red, same size (kept: the TAK files keep a dot where red starts)
+            tick(1, "AT&T", 0, -120),  // degraded: red
             tick(2, "AT&T", 1, null),  // no service
             tick(3, "AT&T", 0, -84),   // strong
         ).joinToString("\n"))
@@ -36,8 +36,8 @@ class KmzExportTest {
         ZipFile(r.files[0]).use { zip ->
             val names = zip.entries().toList().map { it.name }
             assertEquals("doc.kml", names.first())
-            val icons = names.filter { it.startsWith("icons/") }.sorted()
-            assertEquals(listOf("icons/dot-000000.png", "icons/dot-00a651.png", "icons/dot-e00000.png"), icons)
+            // TAK files carry the coverage line alone: no dots, so no dot icons.
+            assertEquals(emptyList<String>(), names.filter { it.startsWith("icons/") })
 
             // Must parse as XML even though the carrier is "AT&T".
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(zip.getInputStream(zip.getEntry("doc.kml")))
@@ -47,32 +47,22 @@ class KmzExportTest {
             val folderNames = (0 until folders.length).map {
                 (folders.item(it) as Element).getElementsByTagName("name").item(0).textContent
             }
-            assertEquals(listOf("Coverage line (3)", "No service (1)", "Degraded (< -115 dBm) (1)", "Strong (> -90 dBm) (2)"), folderNames)
+            assertEquals(listOf("Coverage line (3)"), folderNames)
+            assertEquals(0, doc.getElementsByTagName("Point").length)
 
-            // Every dot is the same size; color tells the coverage.
-            val scales = doc.getElementsByTagName("Style").let { s ->
-                (0 until s.length).map { s.item(it) as Element }.filter { it.getElementsByTagName("scale").length > 0 }
-                    .associate { e -> e.getAttribute("id") to e.getElementsByTagName("scale").item(0).textContent.toDouble() }
-            }
-            assertEquals(1.0, scales["dot-00a651-x100"])
-            assertEquals(1.0, scales["dot-e00000-x100"])
-
-            // The first dot (after the coverage line's placemarks).
-            val pm = doc.getElementsByTagName("Placemark").let { all -> (0 until all.length).map { all.item(it) as Element }
-                .first { it.getElementsByTagName("Point").length > 0 } }
             // The coverage line: one colored line per stretch, in KML's aabbggrr colors.
             val lineStyles = doc.getElementsByTagName("LineStyle")
             assertEquals(setOf("ff51a600", "ff0000e0", "ff000000"), (0 until lineStyles.length)
                 .map { (lineStyles.item(it) as Element).getElementsByTagName("color").item(0).textContent }.toSet())
-            // The name is what ATAK shows when the dot is tapped; the title also leads the details.
-            assertEquals("No Service AT&T", pm.getElementsByTagName("name").item(0).textContent)
-            assertTrue(pm.getElementsByTagName("description").item(0).textContent.startsWith("No Service AT&T<br/>"))
-            assertEquals("#dot-000000-x100", pm.getElementsByTagName("styleUrl").item(0).textContent)
-            assertEquals("-122.5,44.00179", pm.getElementsByTagName("coordinates").item(0).textContent.take(15))
+            // Each line is named (what ATAK shows when it is tapped) and carries its values as ExtendedData.
+            val pm = doc.getElementsByTagName("Placemark").item(0) as Element
+            val name = pm.getElementsByTagName("name").item(0).textContent
+            val details = pm.getElementsByTagName("description").item(0).textContent
+            assertTrue(name, name.endsWith(" m") || name.endsWith(" km"))
+            assertTrue(details, details.startsWith("$name<br/>SIM 1 AT&T · Cell"))
             val data = pm.getElementsByTagName("Data")
             val keys = (0 until data.length).map { (data.item(it) as Element).getAttribute("name") }
-            assertTrue(keys.containsAll(listOf("carrier", "serviceStatus", "network", "time", "strength", "colorMeaning")))
-            assertTrue(!keys.contains("marker-color") && !keys.contains("marker-size"))
+            assertEquals(listOf("coverage", "lengthM", "start", "end", "layer"), keys)
         }
     }
 }

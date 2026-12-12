@@ -26,7 +26,7 @@ import kotlin.math.sqrt
  * reading goes to the SIM's Satellite layer instead.
  *
  * To keep a map responsive, [collect] thins each layer by a [Spacing]: [Spacing.DETAILED] (GeoJSON, the
- * viewer's map) or [Spacing.TAK] (the KMZ and TAK data package). Dead zone edges are never thinned.
+ * viewer's map) or [Spacing.TAK] (the KMZ and TAK data package: the Coverage Line only, no dots).
  */
 object MapPoints {
 
@@ -68,13 +68,14 @@ object MapPoints {
      *   drops out or comes back (No Service or Emergency only), where it enters or leaves Degraded, and
      *   where a layer starts and ends (a satellite link coming and going, the start and end of the Drive).
      * @param line also draw the layer as a Coverage Line ([Layer.lines])
+     * @param dots keep the dots ([Layer.points]); false leaves only the line
      */
-    data class Spacing(val meters: Double, val everyChange: Boolean, val line: Boolean) {
+    data class Spacing(val meters: Double, val everyChange: Boolean, val line: Boolean, val dots: Boolean = true) {
         companion object {
             /** GeoJSON for CalTopo and the viewer's map: a dot every 50 m and at every change. */
             val DETAILED = Spacing(50.0, everyChange = true, line = false)
-            /** The KMZ and TAK data package, for ATAK maps: the Coverage Line, with dots only at its edges. */
-            val TAK = Spacing(Double.POSITIVE_INFINITY, everyChange = false, line = true)
+            /** The KMZ and TAK data package, for ATAK maps: the Coverage Line alone, no dots. */
+            val TAK = Spacing(Double.POSITIVE_INFINITY, everyChange = false, line = true, dots = false)
         }
     }
 
@@ -110,7 +111,7 @@ object MapPoints {
         }
         layers.values.forEach { it.finish() }
         val ordered = layers.values.sortedWith(compareBy({ it.slot }, { it.link.ordinal }))
-        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, it.points, lines = it.stretches()) }, skippedNoGps)
+        return Collected(ordered.map { Layer(it.slot, it.carrier, it.link, if (spacing.dots) it.points else emptyList(), lines = it.stretches()) }, skippedNoGps)
     }
 
     /** One ticks.jsonl line, or null if it is not a JSON object (e.g. cut off when the phone died). */

@@ -12,13 +12,13 @@ import kotlin.math.roundToLong
  *
  *  - GeoJSON, one file per layer, for SARTopo/CalTopo or ArcGIS.
  *  - KMZ, one file per layer, for ATAK/WinTAK/iTAK, Google Earth and ArcGIS. Inside each .kmz:
- *      doc.kml          - the layer's points in folders by strength, problems first, so a TAK user
- *                         can show only the dead zones
+ *      doc.kml          - the layer's Coverage Line (TAK files carry only the line, no dots), then any
+ *                         points in folders by strength, problems first (speed tests)
  *      icons/<name>.png - the symbols: color is coverage (white center when roaming), shape is the SIM
  *                         (SIM 1 dot, other SIMs diamond, satellite ring), and the style's scale is
  *                         the signal strength. Colors are baked into the images rather than relying on
  *                         KML icon tinting, which not every viewer honors.
- *    Each placemark has no name (so no text on the map), a pop-up description led by its title, a timestamp, and every value as ExtendedData
+ *    Each placemark has a name (what ATAK shows when it is tapped), a pop-up description led by its title, a timestamp, and every value as ExtendedData
  *    (which ArcGIS turns into attribute fields).
  *  - A TAK data package (ATAK's "Data Package"; older docs say "Mission Package"): one .zip holding
  *    every layer's KMZ plus a manifest, so the whole drive imports into ATAK/WinTAK/iTAK in one step

@@ -57,16 +57,16 @@ class CoverageLineTest {
         // 2 km of Fair at 20 m a second, with a 40 m flip to Weak every 300 m.
         val drive = (0 until 100).map { tick(it, it * 20.0, rsrp = if (it % 15 in 13..14) -108 else -98) }
         assertEquals(listOf(fair to 1980), stretches(drive))
-        assertEquals(listOf(0, 1980), dots(drive))   // just the start and end: no edges
+        assertEquals(emptyList(), dots(drive))   // TAK files carry the line alone, no dots
         // The GeoJSON keeps today's detail and has no line.
         val detailed = layers(drive, MapPoints.Spacing.DETAILED).single()
         assertTrue(detailed.points.size > 30 && detailed.lines.isEmpty())
     }
 
-    @Test fun aDeadZoneIsABlackStretchWithADotAtEachEnd() {
+    @Test fun aDeadZoneIsABlackStretch() {
         val drive = (0 until 300).map { val d = it * 10.0; tick(it, d, s = if (d >= 1000 && d < 2000) S.NO_SERVICE else S.CELL) }
         assertEquals(listOf(fair to 990, black to 1000, fair to 1000), stretches(drive))   // a new color starts at the last reading of the old one
-        assertEquals(listOf(0, 1000, 2000, 2990), dots(drive))
+        assertEquals(emptyList(), dots(drive))   // TAK files carry the line alone, no dots
         // The stretches join: each starts where the one before ended.
         val lines = layer(drive).lines
         assertEquals(lines[0].lonLat.last(), lines[1].lonLat.first())
@@ -77,24 +77,24 @@ class CoverageLineTest {
             if (d >= 500 && d < 1500) MapPoints.parse(tick(it, d, s = S.NO_SERVICE).toString().replace("\"state\":1", "\"state\":2"))!!
             else tick(it, d) }
         assertEquals(listOf(fair, Band.PURPLE.hex, fair), stretches(drive).map { it.first })
-        assertEquals(listOf(0, 500, 1500, 1990), dots(drive))
+        assertEquals(emptyList(), dots(drive))   // TAK files carry the line alone, no dots
     }
 
     @Test fun aShortRedStretchIsNeverMergedAway() {
         // 100 m of Degraded in Fair: under the merge length, but red always shows, with a dot at each end.
         val drive = (0 until 75).map { val d = it * 20.0; tick(it, d, rsrp = if (d >= 600 && d < 700) -120 else -98) }
         assertEquals(listOf(fair to 580, Band.RED.hex to 100, fair to 800), stretches(drive))
-        assertEquals(listOf(0, 600, 700, 1480), dots(drive))
+        assertEquals(emptyList(), dots(drive))   // TAK files carry the line alone, no dots
     }
 
     @Test fun theSatelliteLayerIsALightBlueLine() {
         // Towers to 1,000 m, satellite from 1,000 m to 2,300 m, towers again.
         val drive = (0 until 400).map { val d = it * 10.0; tick(it, d, s = if (d >= 1000 && d < 2300) S.SATELLITE else S.CELL) }
         assertEquals(listOf(MapStyle.SATELLITE_LINE_HEX to 1290), stretches(drive, LinkType.SATELLITE))
-        assertEquals(listOf(1000, 2290), dots(drive, LinkType.SATELLITE))
+        assertEquals(emptyList(), dots(drive, LinkType.SATELLITE))   // TAK files carry the line alone, no dots
         // In the Cell layer the satellite stretch has no tower: black.
         assertEquals(listOf(fair, black, fair), stretches(drive).map { it.first })
-        assertEquals(listOf(0, 1000, 2300, 3990), dots(drive))
+        assertEquals(emptyList(), dots(drive))   // TAK files carry the line alone, no dots
     }
 
     @Test fun aGpsGapBreaksTheLineInsteadOfJoiningIt() {
@@ -108,6 +108,7 @@ class CoverageLineTest {
     @Test fun theKmzDrawsEachStretchAsAColoredLine() {
         val drive = (0 until 300).map { val d = it * 10.0; tick(it, d, s = if (d >= 1000 && d < 2000) S.NO_SERVICE else S.CELL) }
         val kml = DriveExports.kml(layer(drive))
+        assertTrue("<Point>" !in kml && "icons/" !in kml, "no dots, no dot icons")
         assertTrue("Coverage line (3)" in kml)
         assertEquals(3, Regex("<LineString>").findAll(kml).count())
         assertTrue("<LineStyle><color>ff00d6ff</color><width>5</width>" in kml, "yellow is ff00d6ff in KML's aabbggrr")

@@ -9,7 +9,7 @@ import java.io.File
  */
 object KmzExport {
 
-    /** The KMZ is for ATAK and Google Earth maps, so it draws the Coverage Line with dots only at its edges. */
+    /** The KMZ is for ATAK and Google Earth maps, so it draws the Coverage Line alone, no dots. */
     fun export(runDir: File, outDir: File): GeoJsonExport.Result =
         exportCollected(runDir, GeoJsonExport.collect(runDir, MapPoints.Spacing.TAK), outDir)
 
@@ -17,7 +17,8 @@ object KmzExport {
     fun exportCollected(runDir: File, c: GeoJsonExport.Collected, outDir: File): GeoJsonExport.Result {
         val speed = GeoJsonExport.speedLayers(runDir)
         val files = GeoJsonExport.write(outDir, DriveExports.kmz(c.shared, RunMeta.load(runDir).name, runDir.name, speed))
-        return GeoJsonExport.Result(files, GeoJsonExport.pointCounts(c, speed), c.skippedNoGps)
+        return GeoJsonExport.Result(files, GeoJsonExport.pointCounts(c, speed), c.skippedNoGps,
+            linesPerFile = c.shared.layers.map { it.lines.size } + speed.map { 0 })
     }
 
     fun iconPath(icon: Icon) = DriveExports.iconPath(icon)

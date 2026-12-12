@@ -12,7 +12,9 @@ import java.io.File
  */
 object GeoJsonExport {
 
-    data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int)
+    data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int,
+                      /** Coverage Line stretches per file (KMZ, TAK package); empty for GeoJSON. */
+                      val linesPerFile: List<Int> = emptyList())
 
     class Point(val shared: MapPoints.Point) {
         val feature: JSONObject by lazy { JSONObject(shared.feature.toString()) }
