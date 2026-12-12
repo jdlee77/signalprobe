@@ -95,10 +95,6 @@ object DriveExports {
             sb.append("""<LabelStyle><scale>0</scale></LabelStyle></Style>""").append('\n')
         }
         // The Coverage Line (TAK files only): one colored line per stretch, before the dots.
-        layer.lines.map { it.hex }.distinct().forEach { hex ->
-            sb.append("<Style id=\"").append(lineStyleId(hex)).append("\"><LineStyle><color>").append(kmlColor(hex))
-                .append("</color><width>").append(LINE_WIDTH).append("</width></LineStyle></Style>\n")
-        }
         if (layer.lines.isNotEmpty()) {
             sb.append("<Folder><name>").append(esc("Coverage line (${layer.lines.size})")).append("</name>\n")
             layer.lines.forEach { line(sb, layer, it) }
@@ -141,8 +137,6 @@ object DriveExports {
     /** Line width in pixels: wide enough to read over a road on ATAK's maps. */
     private const val LINE_WIDTH = 5
 
-    private fun lineStyleId(hex: String) = "line-" + hex.removePrefix("#").lowercase()
-
     /** KML colors are aabbggrr. */
     fun kmlColor(hex: String): String {
         val h = hex.removePrefix("#").lowercase()
@@ -167,7 +161,10 @@ object DriveExports {
             .filter { it.isNotEmpty() }.joinToString("\n")
         sb.append("<description>").append(esc(details.replace("\n", "<br/>"))).append("</description>")
         if (s.start != null && s.end != null) sb.append("<TimeSpan><begin>").append(esc(s.start)).append("</begin><end>").append(esc(s.end)).append("</end></TimeSpan>")
-        sb.append("<styleUrl>#").append(lineStyleId(s.hex)).append("</styleUrl>")
+        // The color is written inside each line rather than shared by id: ATAK drew shared line
+        // colors as plain white on a phone, and a color inside the line reaches it directly.
+        sb.append("<Style><LineStyle><color>").append(kmlColor(s.hex)).append("</color><width>")
+            .append(LINE_WIDTH).append("</width></LineStyle></Style>")
         sb.append("<ExtendedData>")
         for ((k, v) in listOf("coverage" to s.label, "lengthM" to s.lengthM.roundToInt().toString(), "start" to (s.start ?: ""),
             "end" to (s.end ?: ""), "layer" to layer.title))
