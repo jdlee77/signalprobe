@@ -101,7 +101,7 @@ _Not:_ the place raw Drives go (see Drive Library).
 
 **Shared File Name**
 How a Drive's map files are named wherever others see them (the Drive Test mission, exports): its start date and time, the counties it went through, the driver's name for it, then "SignalProbe". The driver's name is in it, so it names the route, never people or addresses.
-_Not:_ the raw Drive file's name, which starts with "SignalProbe" and ends with the start time.
+_Not:_ the raw Drive file's name, which has the start time to the second and the driver's name, but no counties.
 
 **Live Feed**
 Live Updates sent to the TAK server during a Drive, while the phone has a data connection. Serves two uses: watching dead zones being found as it happens, and building a coverage map others can see during and after the Drive. Each Radio is one Live Marker drawing its Coverage Line behind it, with Problem Points where it had trouble. The driver sets the Live Spacing at Start. Anyone on the TAK server may join the Drive Test mission to watch coverage being mapped, so Live Updates and shared packages carry no driver, phone or Vehicle identity. The standalone app uses its own TAK server account per phone; the ATAK plugin uses the ATAK user's existing connection. Either way, Live Updates are always anonymous. Live Markers fade 15 minutes after their last update, the Coverage Line after the time the driver chose, and Problem Points and Catch-up Updates after 12 hours or the trail's time if longer; at Stop, the Drive's full TAK data package is shared to the mission and becomes the lasting map.

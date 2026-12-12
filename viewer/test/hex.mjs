@@ -58,7 +58,8 @@ const files = {
   // November, on the seat: -110 dBm, the same dead spot, and it stops sooner (the last hexes have one drive).
   'SignalProbe-Nov-seat-20261110-090000.zip': makeDrive({ name: 'Nov seat', seconds: 260, placement: 'Seat/console', start: '2026-11-10T17:00:00Z', dbm: -110, noService: [200, 240] }),
   // In a bag: -125 dBm. Left out unless Pocket/bag is chosen.
-  'SignalProbe-Bag-20261205-090000.zip': makeDrive({ name: 'Bag', seconds: 300, placement: 'Pocket/bag', start: '2026-12-05T17:00:00Z', dbm: -125 }),
+  // Named as raw drives are from app 0.21.0 (date first); the others keep the older name.
+  '2026-12-05_090000_Bag.zip': makeDrive({ name: 'Bag', seconds: 300, placement: 'Pocket/bag', start: '2026-12-05T17:00:00Z', dbm: -125 }),
   // Excluded by a drive test lead: -60 dBm everywhere, which must never show.
   'SignalProbe-Excluded-20261206-090000.zip': makeDrive({ name: 'Excluded', seconds: 300, placement: 'Dash mount', start: '2026-12-06T17:00:00Z', dbm: -60 }),
   'SignalProbe-Excluded-20261206-090000.review.json': new TextEncoder().encode(JSON.stringify({

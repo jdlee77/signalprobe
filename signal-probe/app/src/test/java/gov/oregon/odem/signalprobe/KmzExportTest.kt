@@ -41,7 +41,7 @@ class KmzExportTest {
 
             // Must parse as XML even though the carrier is "AT&T".
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(zip.getInputStream(zip.getEntry("doc.kml")))
-            assertEquals("SIM 1 AT&T · Cell", (doc.getElementsByTagName("Document").item(0) as Element)
+            assertEquals("2026-12-03 1900 · SIM 1 AT&T · Cell", (doc.getElementsByTagName("Document").item(0) as Element)
                 .getElementsByTagName("name").item(0).textContent)
             val folders = doc.getElementsByTagName("Folder")
             val folderNames = (0 until folders.length).map {

@@ -45,7 +45,7 @@ class TakPackageExportTest {
                 p.getAttribute("name") to p.getAttribute("value")
             }
             assertEquals(TakPackageExport.packageUid(run), cfg["uid"])
-            assertEquals("Signal Probe 20261203-190000 (SIM 1 AT&T, SIM 2 FirstNet)", cfg["name"])
+            assertEquals("2026-12-03 1900 Lane", cfg["name"])
 
             // Every manifest entry exists in the zip, and every KMZ is listed.
             val contents = doc.getElementsByTagName("Content")
@@ -59,7 +59,7 @@ class TakPackageExportTest {
                 val ps = (contents.item(c) as Element).getElementsByTagName("Parameter")
                 (0 until ps.length).map { ps.item(it) as Element }.first { it.getAttribute("name") == "name" }.getAttribute("value")
             }
-            assertEquals(listOf("SIM 1 AT&T · Cell", "SIM 2 FirstNet · Cell"), shownNames)
+            assertEquals(listOf("2026-12-03 1900 · SIM 1 AT&T · Cell", "2026-12-03 1900 · SIM 2 FirstNet · Cell"), shownNames)
         }
     }
 
@@ -73,7 +73,8 @@ class TakPackageExportTest {
         assertEquals("2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe.zip", r.files[0].name)
         ZipFile(r.files[0]).use { zip ->
             val xml = zip.getInputStream(zip.getEntry("MANIFEST/manifest.xml")).reader().readText()
-            assertTrue(xml.contains("value=\"Hwy 20 Sweet Home (SIM 1 AT&amp;T, SIM 2 FirstNet)\""))
+            assertTrue(xml, xml.contains("value=\"2026-12-03 1900 Lane Hwy 20 Sweet Home\""))
+            assertTrue(xml, xml.contains("value=\"2026-12-03 1900 · SIM 1 AT&amp;T · Cell\""))
             assertTrue(zip.entries().toList().any { it.name.endsWith("/2026-12-03_1900_Lane_Hwy-20-Sweet-Home_SignalProbe_SIM1-AT-T-Cell.kmz") })
         }
     }

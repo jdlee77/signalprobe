@@ -20,7 +20,7 @@ object TakPackageExport {
             ?: return GeoJsonExport.Result(emptyList(), emptyList(), c.skippedNoGps)
         val files = GeoJsonExport.write(outDir, listOf(pkg))
         return GeoJsonExport.Result(files, listOf(GeoJsonExport.pointCounts(c, speed).sum()), c.skippedNoGps,
-            linesPerFile = listOf(c.shared.layers.sumOf { it.lines.size }))
+            linesPerFile = listOf(c.shared.layers.sumOf { it.lines.size }), counties = c.shared.counties)
     }
 
     /** @param contents pairs of (path inside the zip, display name) */

@@ -54,7 +54,7 @@ object DriveExports {
             speed: List<MapPoints.Layer> = emptyList()): List<ExportFile> = (c.layers + speed).map { layer ->
         val zip = ZipWriter()
         // doc.kml must be the first entry: some viewers only read the first .kml they find.
-        zip.add("doc.kml", kml(layer).encodeToByteArray())
+        zip.add("doc.kml", kml(layer, DriveNames.startLabel(runName)).encodeToByteArray())
         layer.points.map { it.symbol.icon }.distinct().forEach { icon -> zip.add(iconPath(icon), IconArt.png(icon)) }
         ExportFile("${DriveNames.layerBaseName(name, runName, c.counties, layer)}.kmz", zip.finish())
     }
@@ -66,11 +66,10 @@ object DriveExports {
         if (kmz.isEmpty()) return null
         val layers = c.layers + speed
         val uid = DriveNames.packageUid(runName)
-        val sims = layers.map { "SIM ${it.slot + 1} ${it.carrier}" }.distinct().joinToString(", ")
-        val label = name?.takeIf { it.isNotBlank() }
-        val title = if (label != null) "$label ($sims)" else "Signal Probe $runName ($sims)"
+        val title = DriveNames.packageTitle(name, runName, c.counties)
+        val start = DriveNames.startLabel(runName)
         val zip = ZipWriter()
-        zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(layers).map { (f, layer) -> "$uid/${f.name}" to layer.title }).encodeToByteArray())
+        zip.add("MANIFEST/manifest.xml", manifest(uid, title, kmz.zip(layers).map { (f, layer) -> "$uid/${f.name}" to layerName(layer, start) }).encodeToByteArray())
         kmz.forEach { zip.add("$uid/${it.name}", it.bytes) }
         return ExportFile("${DriveNames.mapBaseName(name, runName, c.counties)}.zip", zip.finish())
     }
@@ -82,14 +81,18 @@ object DriveExports {
 
     private fun styleId(s: Symbol) = s.icon.fileName.removeSuffix(".png") + "-x" + (s.scale * 100).toInt()
 
-    fun kml(layer: MapPoints.Layer): String {
+    /** A layer's name in TAK: "2026-12-03 1450 · SIM 1 T-Mobile · Cell", so each Drive's layers stand apart in ATAK's lists. */
+    fun layerName(layer: MapPoints.Layer, start: String?) = if (start.isNullOrEmpty()) layer.title else "$start · ${layer.title}"
+
+    /** @param start the Drive's [DriveNames.startLabel], put before the layer's name; null for the title alone */
+    fun kml(layer: MapPoints.Layer, start: String? = null): String {
         val order = layer.groups ?: if (layer.link == LinkType.SATELLITE) MapStyle.satelliteGroups else MapStyle.cellGroups
         val byGroup = layer.points.groupBy { it.symbol.group }
 
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         sb.append("""<kml xmlns="http://www.opengis.net/kml/2.2"><Document>""").append('\n')
-        sb.append("<name>").append(esc(layer.title)).append("</name>\n")
+        sb.append("<name>").append(esc(layerName(layer, start))).append("</name>\n")
         layer.points.map { it.symbol }.distinctBy { styleId(it) }.forEach { s ->
             sb.append("""<Style id="${styleId(s)}"><IconStyle><scale>${decimal(s.scale)}</scale>""")
             sb.append("""<Icon><href>${iconPath(s.icon)}</href></Icon></IconStyle>""")

@@ -14,7 +14,9 @@ object GeoJsonExport {
 
     data class Result(val files: List<File>, val pointsPerFile: List<Int>, val skippedNoGps: Int,
                       /** Coverage Line stretches per file (KMZ, TAK package); empty for GeoJSON. */
-                      val linesPerFile: List<Int> = emptyList())
+                      val linesPerFile: List<Int> = emptyList(),
+                      /** The counties the Drive went through (Counties), for TAK search words. */
+                      val counties: List<String> = emptyList())
 
     class Point(val shared: MapPoints.Point) {
         val feature: JSONObject by lazy { JSONObject(shared.feature.toString()) }
