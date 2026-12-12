@@ -151,16 +151,25 @@ object DriveExports {
         return "${tenths / 10}.${tenths % 10} km"
     }
 
-    /** "22:50:49" from an ISO time, or "". */
-    private fun clock(t: String?) = t?.substringAfter('T')?.take(8) ?: ""
+    /** What a tapped Coverage Line stretch says, line by line: the same in the files, the viewer and the live feed. */
+    fun lineDetails(layer: MapPoints.Layer, s: MapPoints.Stretch): List<String> =
+        lineDetails(s.label, s.lengthM, layer.title, s.start, s.end)
+
+    fun lineDetails(label: String, lengthM: Double, layerTitle: String, start: String?, end: String?): List<String> =
+        listOf("$label · ${distance(lengthM)}", layerTitle, DriveClock.capturedLocal(start, end), DriveClock.capturedUtc(start, end))
+            .filter { it.isNotEmpty() }
+
+    /** A stretch's values as fields (ExtendedData; ArcGIS attribute fields). */
+    fun lineData(layer: MapPoints.Layer, s: MapPoints.Stretch): List<Pair<String, String>> = listOf(
+        "coverage" to s.label, "lengthM" to s.lengthM.roundToInt().toString(),
+        "dateCaptured" to DriveClock.dateCaptured(s.start), "capturedLocal" to DriveClock.capturedLocal(s.start, s.end).removePrefix("Captured "),
+        "start" to (s.start ?: ""), "end" to (s.end ?: ""), "layer" to layer.title)
 
     private fun line(sb: StringBuilder, layer: MapPoints.Layer, s: MapPoints.Stretch) {
         sb.append("<Placemark>")
         // The name is what ATAK shows when the line is tapped ("Unnamed" without one).
         sb.append("<name>").append(esc("${s.label} · ${distance(s.lengthM)}")).append("</name>")
-        val details = listOf("${s.label} · ${distance(s.lengthM)}", layer.title,
-            if (s.start != null) "From ${s.start.substringBefore('T')} ${clock(s.start)} to ${clock(s.end)} UTC" else "")
-            .filter { it.isNotEmpty() }.joinToString("\n")
+        val details = lineDetails(layer, s).joinToString("\n")
         sb.append("<description>").append(esc(details.replace("\n", "<br/>"))).append("</description>")
         if (s.start != null && s.end != null) sb.append("<TimeSpan><begin>").append(esc(s.start)).append("</begin><end>").append(esc(s.end)).append("</end></TimeSpan>")
         // The color is written inside each line rather than shared by id: ATAK drew shared line
@@ -168,8 +177,7 @@ object DriveExports {
         sb.append("<Style><LineStyle><color>").append(kmlColor(s.hex)).append("</color><width>")
             .append(LINE_WIDTH).append("</width></LineStyle></Style>")
         sb.append("<ExtendedData>")
-        for ((k, v) in listOf("coverage" to s.label, "lengthM" to s.lengthM.roundToInt().toString(), "start" to (s.start ?: ""),
-            "end" to (s.end ?: ""), "layer" to layer.title))
+        for ((k, v) in lineData(layer, s))
             sb.append("<Data name=\"").append(k).append("\"><value>").append(esc(v)).append("</value></Data>")
         sb.append("</ExtendedData>")
         sb.append("<LineString><tessellate>1</tessellate><coordinates>")

@@ -62,7 +62,10 @@ class KmzExportTest {
             assertTrue(details, details.startsWith("$name<br/>SIM 1 AT&T · Cell"))
             val data = pm.getElementsByTagName("Data")
             val keys = (0 until data.length).map { (data.item(it) as Element).getAttribute("name") }
-            assertEquals(listOf("coverage", "lengthM", "start", "end", "layer"), keys)
+            assertEquals(listOf("coverage", "lengthM", "dateCaptured", "capturedLocal", "start", "end", "layer"), keys)
+            // 19:00 UTC on Dec 3 is 11 AM Pacific.
+            assertTrue(details, details.contains("<br/>Captured Dec 3, 2026, 11:00 AM"))
+            assertTrue(details, details.endsWith(" UTC"))
         }
     }
 }

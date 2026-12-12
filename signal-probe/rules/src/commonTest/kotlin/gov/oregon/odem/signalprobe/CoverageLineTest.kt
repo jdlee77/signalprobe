@@ -117,5 +117,9 @@ class CoverageLineTest {
         assertEquals(3, Regex("<Style><LineStyle>").findAll(kml).count())
         assertTrue("#line-" !in kml && "id=\"line-" !in kml)
         assertTrue("<name>No service · 1.0 km</name>" in kml, "a tapped line is named, not Unnamed")
+        // When it was captured: Pacific time for the driver, UTC for TAK, and the date as its own field.
+        assertTrue(Regex("Captured [A-Z][a-z]{2} \\d+, \\d{4}, \\d+:\\d{2} [AP]M–\\d+:\\d{2} [AP]M P[SD]T").containsMatchIn(kml), kml.take(600))
+        assertTrue(Regex("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}–\\d{2}:\\d{2}:\\d{2} UTC").containsMatchIn(kml))
+        assertTrue(Regex("<Data name=\"dateCaptured\"><value>\\d{4}-\\d{2}-\\d{2}</value>").containsMatchIn(kml))
     }
 }
