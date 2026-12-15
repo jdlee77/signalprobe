@@ -257,7 +257,9 @@ class ProbeService : Service() {
         liveLink = link
         val sender = MissionSender(link, TakMission(takDir, config, config.mission))
         liveSender = sender
-        live = LiveFeed(spacingM.toDouble(), config.mission, sender, keepMs = keepMin * 60_000L)
+        live = LiveFeed(spacingM.toDouble(), config.mission, sender, keepMs = keepMin * 60_000L).also {
+            try { DriveSync.saveLiveDriveId(dir, it.driveId, config.mission) } catch (_: Throwable) {}
+        }
         liveExec = Executors.newSingleThreadExecutor()
         event("liveFeed", JSONObject().put("spacingM", spacingM).put("keepMin", keepMin).put("server", config.host).put("mission", config.mission)
             .put("channel", config.channel ?: JSONObject.NULL))
@@ -870,6 +872,8 @@ class ProbeService : Service() {
                 if (liveMission != null) DriveSync.queue(dir)
                 saver.execute {
                     saveZip(dir, finished = true)
+                    // Let the Live Feed's last items reach the mission first, so the cleanup after posting finds them.
+                    try { liveExec?.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Throwable) {}
                     if (liveMission != null) DriveSync.sendPending(applicationContext)
                 }
             }

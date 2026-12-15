@@ -288,26 +288,34 @@ class MainActivity : Activity() {
     }
 
     private fun showRecordingMenu(dir: File) {
-        val options = arrayOf(
-            "Export: SARTopo / CalTopo map (GeoJSON)",
-            "Export: TAK / Google Earth map (KMZ)",
-            "Export: TAK data package (all SIMs)",
-            "Export: raw data for analysis (ZIP)",
-            "Send to TAK mission (Data Sync)",
-            "Rename",
-            "Delete",
+        val options = listOfNotNull<Pair<String, () -> Unit>>(
+            "Export: SARTopo / CalTopo map (GeoJSON)" to { exportMapPoints("GeoJSON", dir) { GeoJsonExport.export(it, File(cacheDir, "geojson")) } },
+            "Export: TAK / Google Earth map (KMZ)" to { exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz")) } },
+            "Export: TAK data package (all SIMs)" to { exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak")) } },
+            "Export: raw data for analysis (ZIP)" to { shareRaw(dir) },
+            "Send to TAK mission (Data Sync)" to { sendDriveToTak(dir) },
+            if (DriveSync.sentHash(dir) != null) "Remove from TAK folder" to { confirmRemoveFromTak(dir) } else null,
+            "Rename" to { rename(dir) },
+            "Delete" to { confirmDelete(dir) },
         )
         AlertDialog.Builder(this)
             .setTitle(RunMeta.displayName(dir))
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> exportMapPoints("GeoJSON", dir) { GeoJsonExport.export(it, File(cacheDir, "geojson")) }
-                    1 -> exportMapPoints("KMZ", dir) { KmzExport.export(it, File(cacheDir, "kmz")) }
-                    2 -> exportMapPoints("TAK data package", dir) { TakPackageExport.export(it, File(cacheDir, "tak")) }
-                    3 -> shareRaw(dir)
-                    4 -> sendDriveToTak(dir)
-                    5 -> rename(dir)
-                    6 -> confirmDelete(dir)
+            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** A driver takes one of their own drives out of the Data Sync folder (plan Dec 15, 2026). */
+    private fun confirmRemoveFromTak(dir: File) {
+        val c = TakSetup.load(takDir)?.takeIf { it.ready } ?: run { toast("Set up TAK first (TAK button at the top)."); return }
+        AlertDialog.Builder(this)
+            .setTitle("Remove from TAK folder?")
+            .setMessage("\"${RunMeta.displayName(dir)}\" will leave the ${c.mission} folder in Data Sync, so people in it no longer see it there. " +
+                "The drive stays on this phone, and you can send it again later.")
+            .setPositiveButton("Remove") { _, _ ->
+                background("Taking the drive out of the ${c.mission} folder…", { DriveSync.remove(applicationContext, dir, c) }) {
+                    toast("Removed from the ${c.mission} folder.")
+                    refreshRecordings()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -703,6 +711,8 @@ class MainActivity : Activity() {
         val channelNote = TextView(this).apply { textSize = 13f; alpha = 0.75f; text = "Reading the channels from the server…" }
         fun pickedChannel(): String? = channelNames.getOrNull(channel.selectedItemPosition)?.takeIf { it != anyChannel }
         lateinit var d: AlertDialog
+        // The drive test lead's folder controls (plan "Data Sync control", Dec 15, 2026).
+        val manage = Button(this).apply { text = "Manage Data Sync folder" }
         val scan = Button(this).apply {
             text = if (c == null) "Scan QR code" else "Scan a new QR code"
             setOnClickListener { d.dismiss(); scanTakCode() }
@@ -714,6 +724,7 @@ class MainActivity : Activity() {
             if (c != null && c.ready) {
                 addView(missionLabel, spaced(16)); addView(mission, spaced(4))
                 addView(channelLabel, spaced(16)); addView(channelBox, spaced(6)); addView(channelNote, spaced(4))
+                addView(manage, spaced(16))
             }
         }
         d = AlertDialog.Builder(this)
@@ -734,7 +745,7 @@ class MainActivity : Activity() {
                     channel.setSelection(c.channel?.let { channelNames.indexOf(it) }?.coerceAtLeast(0) ?: 0)
                     channel.isEnabled = true
                     channelNote.text = when {
-                        inMission == null -> "There is no ${c.mission} mission yet. The first test point or drive makes it in the channel picked here."
+                        inMission == null -> "There is no ${c.mission} mission yet. The drive test lead creates it with Manage Data Sync folder, in the channel picked here."
                         inMission.isEmpty() -> "The ${c.mission} mission is on the server (it didn't say which channel)."
                         else -> "The ${c.mission} mission is in channel ${inMission.joinToString(", ")}. Only ATAK users in that channel see it in Data Sync. " +
                             "Picking another channel here won't move it; only its owner or a TAK admin can, or use a new mission name."
@@ -773,6 +784,11 @@ class MainActivity : Activity() {
         channel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) = paintStatus()
             override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        manage.setOnClickListener {
+            val cfg = save() ?: return@setOnClickListener
+            d.dismiss()
+            ManageDataSync(this, takDir, cfg).open()
         }
         d.setOnShowListener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1258,7 +1274,9 @@ class MainActivity : Activity() {
         background("Sending the whole drive to the ${c.mission} mission…", { DriveSync.send(applicationContext, dir, c) }) { r ->
             AlertDialog.Builder(this).setTitle("Drive sent to TAK")
                 .setMessage("\"${r.name}\" is in the ${c.mission} mission" + (c.channel?.let { " (channel $it)" } ?: "") + (if (r.replaced) ", replacing the copy sent before" else "") +
-                    ". In ATAK, open Data Sync, then ${c.mission}, and tap the drive to open it. It stays until someone removes it.")
+                    ". In ATAK, open Data Sync, then ${c.mission}, and tap the drive to open it. It stays until someone removes it." +
+                    (if (r.liveRemoved > 0) " The drive's ${r.liveRemoved} live items were taken out of the folder; the whole drive replaces them." else "") +
+                    (r.percentFull?.let { MissionInfo.fullWarning(it) }?.let { "\n\n$it Open TAK, then Manage Data Sync folder." } ?: ""))
                 .setPositiveButton("OK", null).show()
         }
     }

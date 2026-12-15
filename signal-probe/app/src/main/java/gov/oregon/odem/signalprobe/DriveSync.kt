@@ -16,9 +16,23 @@ object DriveSync {
     private const val PENDING = "tak-sync-pending"
     /** In a Drive's folder: what was posted, so a re-send replaces it. */
     private const val SENT = "tak-sync.json"
+    /** In a Drive's folder: the Live Feed's random id for this Drive, so its live items can be found in the mission. */
+    const val LIVE = "tak-live.json"
     private val busy = AtomicBoolean(false)
 
-    class Result(val name: String, val replaced: Boolean)
+    /** @param liveRemoved the Drive's Live Feed items taken out of the mission, now that the whole Drive is in it */
+    /** @param percentFull how full the mission is, only on the phone that owns it (else null) */
+    class Result(val name: String, val replaced: Boolean, val liveRemoved: Int = 0, val percentFull: Int? = null)
+
+    /** The Live Feed's id for a Drive, or null if the Live Feed was off (or the Drive is older than app 0.21.0). */
+    fun liveDriveId(runDir: File): String? = File(runDir, LIVE).takeIf { it.exists() }?.let {
+        try { JSONObject(it.readText()).optString("driveId").ifEmpty { null } } catch (_: Exception) { null }
+    }
+
+    /** Records the Live Feed's id for a Drive at Start. */
+    fun saveLiveDriveId(runDir: File, driveId: String, mission: String) {
+        File(runDir, LIVE).writeText(JSONObject().put("driveId", driveId).put("mission", mission).toString())
+    }
 
     fun queue(runDir: File) { File(runDir, PENDING).writeText("") }
     fun isPending(runDir: File) = File(runDir, PENDING).exists()
@@ -45,7 +59,28 @@ object DriveSync {
         File(runDir, SENT).writeText(JSONObject().put("hash", hash).put("mission", config.mission)
             .put("file", file.name).put("sentAt", System.currentTimeMillis()).toString())
         File(runDir, PENDING).delete()
-        return Result(RunMeta.displayName(runDir), replaced)
+        // The finished file replaces the Drive's live items, which would otherwise fill the mission.
+        val info = try { mission.info() } catch (_: TakSetupException) { null }
+        val removed = try { info?.let { removeLiveItems(mission, runDir, it) } ?: 0 } catch (_: TakSetupException) { 0 }
+        val full = if (mission.isOwner && info != null) MissionInfo.percentFull(info.items.size - removed, info.files.size) else null
+        return Result(RunMeta.displayName(runDir), replaced, removed, full)
+    }
+
+    /** Takes this Drive's Live Feed items out of the mission; the lead's cleanup catches any left over. */
+    internal fun removeLiveItems(mission: TakMission, runDir: File, info: MissionInfo): Int {
+        val id = liveDriveId(runDir) ?: return 0
+        return mission.removeItems(info.items.map { it.uid }.filter { it.startsWith("signalprobe-$id-") })
+    }
+
+    /** Takes a Drive's finished file out of the mission ("Remove from TAK folder"). The server keeps the file itself. */
+    fun remove(ctx: Context, runDir: File, config: TakConfig) = remove(runDir, File(ctx.filesDir, "tak"), config)
+
+    internal fun remove(runDir: File, takDir: File, config: TakConfig) {
+        val hash = sentHash(runDir) ?: return
+        val sent = try { JSONObject(File(runDir, SENT).readText()) } catch (_: Exception) { JSONObject() }
+        TakMission(takDir, config, sent.optString("mission").ifEmpty { config.mission }).removeFile(hash)
+        File(runDir, SENT).delete()
+        File(runDir, PENDING).delete()
     }
 
     /** Tries every Drive waiting to be posted; a failure leaves it waiting for the next try. */
