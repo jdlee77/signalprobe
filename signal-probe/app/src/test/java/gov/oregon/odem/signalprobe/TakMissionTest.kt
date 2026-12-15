@@ -18,7 +18,15 @@ class TakMissionTest {
     @get:Rule val tmp = TemporaryFolder()
 
     /** A pretend TAK mission service (port 8443): HTTPS that requires the phone's certificate. */
-    private class FakeMissionService(certs: TakTestCerts, var exists: Boolean = false, val contentsCode: Int = 200, val subCode: Int = 201) : AutoCloseable {
+    private class FakeMissionService(certs: TakTestCerts, var exists: Boolean = false, val contentsCode: Int = 200, val subCode: Int = 201,
+                                     /** The owner key a create returns; null: the server gives it only at subscribe. */
+                                     val createToken: String? = "owner-tok",
+                                     /** The key a subscribe returns: "owner-tok" for a phone a TAK admin made an owner. */
+                                     val subToken: String = "tok123") : AutoCloseable {
+        /** Points (uids) and files (hashes) in the mission. */
+        val uids = CopyOnWriteArrayList<String>()
+        val files = CopyOnWriteArrayList<String>()
+        var groups = listOf("Blue")
         /** "METHOD path?query | Authorization | body" for every request. */
         val calls = CopyOnWriteArrayList<String>()
         /** The size of each uploaded file. */
@@ -39,16 +47,43 @@ class TakMissionTest {
             val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { var n = 0; while (n < it.size) n += inp.read(it, n, it.size - n) }.decodeToString()
             calls += "$method $target | ${headers["authorization"]} | " + (if (target.startsWith("/Marti/sync/")) "${body.length} chars" else body)
             val path = target.substringBefore("?")
+            val query = target.substringAfter("?", "").split("&").filter { it.contains("=") }
+                .associate { java.net.URLDecoder.decode(it.substringBefore("="), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8") }
+            val owner = headers["authorization"] == "Bearer owner-tok"
+            fun mission() = JSONObject().put("data", org.json.JSONArray().put(JSONObject().put("name", "Drive Test")
+                .put("groups", org.json.JSONArray(groups))
+                .put("contents", org.json.JSONArray(files.map { h -> JSONObject().put("timestamp", "2026-12-15T10:00:00Z")
+                    .put("data", JSONObject().put("name", "$h.zip").put("hash", h).put("size", 21581).put("keywords", org.json.JSONArray(listOf("SignalProbe")))) }))
+                .put("uids", org.json.JSONArray(uids.map { u -> JSONObject().put("data", u).put("timestamp", "2026-12-15T09:00:00Z") })))).toString()
+            var zip: ByteArray? = null
             val (code, answer) = when {
                 path == "/Marti/sync/upload" -> { uploads += body.length; 200 to """{"Hash":"hash${uploads.size}","Name":"x"}""" }
-                method == "DELETE" -> 200 to "{}"
                 path == "/Marti/api/groups/all" -> 200 to """{"data":[{"name":"Red","direction":"IN"},{"name":"Red","direction":"OUT"},{"name":"Blue","direction":"OUT"}]}"""
-                method == "GET" -> if (exists) 200 to """{"data":[{"name":"Drive Test","groups":["Blue"]}]}""" else 404 to ""
-                path.endsWith("/subscription") -> subCode to """{"data":{"token":"tok123"}}"""
-                path.endsWith("/contents") -> contentsCode to "{}"
-                else -> { exists = true; 201 to "{}" }
+                !path.startsWith("/Marti/api/missions/") -> 404 to ""
+                !exists && method != "PUT" -> 404 to ""
+                path.endsWith("/contents") && method == "DELETE" -> {
+                    query["uid"]?.let { uids.remove(it) }; query["hash"]?.let { files.remove(it) }; 200 to "{}"
+                }
+                path.endsWith("/contents") -> {
+                    if (contentsCode == 200) {
+                        val o = JSONObject(body)
+                        o.optJSONArray("uids")?.let { a -> for (i in 0 until a.length()) if (a.getString(i) !in uids) uids += a.getString(i) }
+                        o.optJSONArray("hashes")?.let { a -> for (i in 0 until a.length()) files += a.getString(i) }
+                    }
+                    contentsCode to "{}"
+                }
+                path.endsWith("/subscription") -> subCode to """{"data":{"token":"$subToken"}}"""
+                path.endsWith("/role") -> 200 to """{"data":{"type":"${if (owner) "MISSION_OWNER" else "MISSION_SUBSCRIBER"}"}}"""
+                path.endsWith("/archive") -> { zip = byteArrayOf(0x50, 0x4b, 3, 4, 1, 2, 3); 200 to "" }
+                method == "GET" -> 200 to mission()
+                method == "DELETE" -> if (owner) { exists = false; uids.clear(); files.clear(); 200 to "{}" } else 403 to ""
+                else -> {   // PUT on the mission: create it
+                    exists = true
+                    query["group"]?.let { groups = listOf(it) }
+                    201 to JSONObject(mission()).apply { createToken?.let { put("token", it) } }.toString()
+                }
             }
-            val bytes = answer.toByteArray()
+            val bytes = zip ?: answer.toByteArray()
             s.getOutputStream().apply {
                 write("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 write(bytes); flush()
@@ -65,41 +100,132 @@ class TakMissionTest {
         return dir to c
     }
 
-    @Test fun aMissingMissionIsCreatedJoinedAndGetsThePoint() {
+    @Test fun aDriverPhoneNeverCreatesTheMission() {
         val certs = TakTestCerts(tmp.newFolder("certs"))
         FakeMissionService(certs).use { svc ->
             val (dir, c) = setup(certs, svc.port)
-            val m = TakMission(dir, c, "Drive Test", clientUid = "signalprobe-abc")
-            m.add(listOf("signalprobe-test-1"))
-            assertTrue(m.created)
-            val calls = svc.calls.map { it.substringBefore(" | ") }
-            assertEquals(listOf(
-                "GET /Marti/api/missions/Drive%20Test",
-                "PUT /Marti/api/missions/Drive%20Test?creatorUid=signalprobe-abc&tool=public&description=" + java.net.URLEncoder.encode(TakMission.DESCRIPTION, "UTF-8").replace("+", "%20"),
-                "PUT /Marti/api/missions/Drive%20Test/subscription?uid=signalprobe-abc",
-                "PUT /Marti/api/missions/Drive%20Test/contents?creatorUid=signalprobe-abc",
-            ), calls)
-            val add = svc.calls.last().split(" | ")
-            assertEquals("Bearer tok123", add[1])
-            assertEquals(listOf("signalprobe-test-1"), JSONObject(add[2]).getJSONArray("uids").let { a -> List(a.length()) { a.getString(it) } })
-
-            // Later points only add.
-            m.add(listOf("signalprobe-test-2"))
-            assertEquals(5, svc.calls.size)
+            val e = runCatching { TakMission(dir, c, "Drive Test").add(listOf("signalprobe-test-1")) }.exceptionOrNull()
+            assertTrue(e?.message ?: "", e!!.message!!.contains("Ask your drive test lead to set it up"))
+            assertFalse(svc.calls.any { it.startsWith("PUT ") })
         }
     }
 
-    @Test fun aNewMissionIsMadeInTheChosenChannel() {
+    @Test fun theLeadCreatesTheMissionAndKeepsTheOwnerKey() {
         val certs = TakTestCerts(tmp.newFolder("certs"))
         FakeMissionService(certs).use { svc ->
             val (dir, c) = setup(certs, svc.port)
             assertEquals(listOf("Blue", "Red"), TakMission(dir, c, "Drive Test").accountChannels())
             assertNull(TakMission(dir, c, "Drive Test").currentChannels())
             val m = TakMission(dir, c.copy(channel = "Red Team"), "Drive Test", clientUid = "signalprobe-abc")
-            m.join()
-            assertTrue(svc.calls.any { it.startsWith("PUT /Marti/api/missions/Drive%20Test?") && it.substringBefore(" | ").endsWith("&group=Red%20Team") })
+            assertFalse(m.isOwner)
+            m.create()
+            assertTrue(m.created)
             assertEquals(listOf("Red Team"), m.channels)
+            val create = svc.calls.single { it.startsWith("PUT /Marti/api/missions/Drive%20Test?") }.substringBefore(" | ")
+            assertEquals("PUT /Marti/api/missions/Drive%20Test?creatorUid=signalprobe-abc&tool=public&defaultRole=MISSION_SUBSCRIBER&description=" +
+                java.net.URLEncoder.encode(TakMission.DESCRIPTION, "UTF-8").replace("+", "%20") + "&group=Red%20Team", create)
+
+            // The key is kept, so this phone stays the owner: it uses the key and does not join again as a member.
+            val again = TakMission(dir, c, "Drive Test", clientUid = "signalprobe-abc")
+            assertTrue(again.isOwner)
+            again.add(listOf("signalprobe-test-1"))
+            assertEquals("Bearer owner-tok", svc.calls.last().split(" | ")[1])
+            assertFalse(svc.calls.any { it.contains("/subscription?") })
+            assertEquals("MISSION_OWNER", again.role())
+
+            // Another phone joins as a member and has no key.
+            val other = TakMission(setup(certs, svc.port).first, c, "Drive Test")
+            assertFalse(other.isOwner)
+            assertEquals("MISSION_SUBSCRIBER", other.role())
+
+            // A name already taken is not made again.
+            val e = runCatching { TakMission(dir, c, "Drive Test").create() }.exceptionOrNull()
+            assertTrue(e?.message ?: "", e!!.message!!.contains("already has a folder named Drive Test"))
         }
+    }
+
+    @Test fun aServerThatGivesTheKeyOnlyAtSubscribeStillMakesThisPhoneTheOwner() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs, createToken = null).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            TakMission(dir, c, "Drive Test").create()
+            assertEquals("tok123", MissionKeys.get(dir, c.host, "Drive Test"))
+        }
+    }
+
+    @Test fun theOwnerSeesWhatIsInsideBacksItUpCleansUpAndDeletesIt() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            val m = TakMission(dir, c, "Drive Test")
+            m.create()
+            svc.files += "hashA"
+            svc.uids += listOf("signalprobe-aaaa1111-sim1-l1", "signalprobe-aaaa1111-sim1", "signalprobe-test-1234", "ANDROID-someone-else")
+            val info = m.info()
+            assertEquals(listOf("hashA.zip"), info.files.map { it.name })
+            assertEquals(21581L, info.files[0].sizeBytes)
+            assertEquals(4, info.items.size)
+            assertEquals(listOf("signalprobe-aaaa1111-sim1-l1", "signalprobe-aaaa1111-sim1"), info.liveItems.map { it.uid })
+            assertEquals(0, info.percentFull)
+
+            assertEquals(2, m.removeItems(info.liveItems.map { it.uid }))
+            assertEquals(listOf("signalprobe-test-1234", "ANDROID-someone-else"), svc.uids.toList())
+
+            assertEquals(listOf<Byte>(0x50, 0x4b, 3, 4, 1, 2, 3), m.archive().toList())
+
+            // A member's phone can't delete it, even on a server that would let it.
+            val member = TakMission(setup(certs, svc.port).first, c, "Drive Test")
+            val e = runCatching { member.delete() }.exceptionOrNull()
+            assertTrue(e?.message ?: "", e!!.message!!.contains("Only the phone that owns"))
+            assertTrue(svc.exists)
+
+            m.delete()
+            assertFalse(svc.exists)
+            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive%20Test?") && it.contains("deepDelete=false") })
+            assertNull(MissionKeys.get(dir, c.host, "Drive Test"))
+        }
+    }
+
+    @Test fun aPhoneATakAdminMadeAnOwnerKeepsItsKey() {
+        val certs = TakTestCerts(tmp.newFolder("certs"))
+        FakeMissionService(certs, exists = true).use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            assertFalse(TakMission(dir, c, "Drive Test").adoptOwnerRole())
+            assertNull(MissionKeys.get(dir, c.host, "Drive Test"))
+        }
+        FakeMissionService(certs, exists = true, subToken = "owner-tok").use { svc ->
+            val (dir, c) = setup(certs, svc.port)
+            assertTrue(TakMission(dir, c, "Drive Test").adoptOwnerRole())
+            assertTrue(TakMission(dir, c, "Drive Test").isOwner)
+        }
+    }
+
+    @Test fun cleanupWarningsAndBackupNames() {
+        val now = java.time.Instant.parse("2026-12-15T18:00:00Z").toEpochMilli()
+        val info = MissionInfo("", emptyList(), emptyList(), listOf(
+            MissionInfo.Item("signalprobe-aaaa1111-sim1-l1", "2026-12-01T10:00:00Z"),
+            MissionInfo.Item("signalprobe-aaaa1111-sim1", "2026-12-14T10:00:00Z"),
+            MissionInfo.Item("signalprobe-bbbb2222-gap-1", null),
+            MissionInfo.Item("signalprobe-test-0001", "2026-12-01T10:00:00Z"),
+            MissionInfo.Item("ANDROID-abc", "2026-12-01T10:00:00Z")))
+        assertEquals(listOf("signalprobe-aaaa1111-sim1-l1", "signalprobe-bbbb2222-gap-1"),
+            info.liveItemsOlderThan(now, 7 * 24 * 3_600_000L).map { it.uid })
+        assertNull(MissionInfo.fullWarning(74))
+        assertTrue(MissionInfo.fullWarning(75)!!.startsWith("The folder is 75% full. Clean up"))
+        assertTrue(MissionInfo.fullWarning(93)!!.contains("stop adding to it"))
+        assertEquals("2026-12-15_Drive-Test-Coverage_backup.zip",
+            MissionInfo.backupName("Drive-Test-Coverage", now, java.time.ZoneId.of("America/Los_Angeles")))
+        // Late evening in Oregon is already the next day in UTC: the phone's own date is used.
+        assertEquals("2026-12-15_Drive-Test_backup.zip",
+            MissionInfo.backupName("Drive Test", java.time.Instant.parse("2026-12-16T06:30:00Z").toEpochMilli(), java.time.ZoneId.of("America/Los_Angeles")))
+    }
+
+    @Test fun fullnessCountsTheFullerLimit() {
+        fun info(points: Int, files: Int) = MissionInfo("", emptyList(),
+            List(files) { MissionInfo.DriveFile("f", "h$it", 1, null, emptyList()) }, List(points) { MissionInfo.Item("u$it", null) })
+        assertEquals(50, info(4096, 0).percentFull)
+        assertEquals(75, info(100, 3072).percentFull)
+        assertEquals(0, MissionInfo.parse("not json").percentFull)
     }
 
     @Test fun anExistingMissionsChannelIsRead() {
@@ -196,8 +322,13 @@ class TakMissionTest {
             DriveSync.queue(run)
             assertTrue(DriveSync.isPending(run))
 
+            // The Drive's Live Feed items are taken out once the whole Drive is in; other items stay.
+            DriveSync.saveLiveDriveId(run, "abcd1234", "Drive Test")
+            svc.uids += listOf("signalprobe-abcd1234-sim1-l1", "signalprobe-abcd1234-sim1", "signalprobe-ffff0000-sim1")
             val first = DriveSync.send(run, dir, c, tmp.newFolder())
             assertFalse(first.replaced)
+            assertEquals(2, first.liveRemoved)
+            assertEquals(listOf("signalprobe-ffff0000-sim1"), svc.uids.toList())
             assertFalse(DriveSync.isPending(run))
             assertEquals("hash1", DriveSync.sentHash(run))
             val upload = svc.calls.single { it.startsWith("POST /Marti/sync/upload?") }
@@ -211,6 +342,12 @@ class TakMissionTest {
             assertTrue(again.replaced)
             assertEquals("hash2", DriveSync.sentHash(run))
             assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive-Test-Coverage/contents?hash=hash1") })
+
+            // "Remove from TAK folder" takes it out and forgets it was sent.
+            DriveSync.remove(run, dir, c)
+            assertTrue(svc.calls.any { it.startsWith("DELETE /Marti/api/missions/Drive-Test-Coverage/contents?hash=hash2") })
+            assertNull(DriveSync.sentHash(run))
+            assertEquals(emptyList<String>(), svc.files.toList())
         }
     }
 

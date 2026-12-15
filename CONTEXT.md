@@ -99,6 +99,10 @@ Where a Collection Profile sends finished raw Drives: a TAK channel that collect
 The TAK server group, named in the Collection Profile, that everyone collecting or watching an organization's coverage belongs to. The Drive Test mission lives in it, holding Live Updates and each finished Drive's coverage package. Everything posted there carries no driver, phone or Vehicle identity.
 _Not:_ the place raw Drives go (see Drive Library).
 
+**Folder Owner**
+The phone that created the Drive Test mission, which alone can see what is in it, clean it up, back it up and delete it; normally the drive test lead's. The server makes the creating phone the owner, and the phone keeps the key that proves it. Drivers' phones are members: they add their own Drives and Live Updates, take their own Drives out, and never create the mission.
+_Not:_ the TAK admin, who runs the server and can act on every mission.
+
 **Shared File Name**
 How a Drive's map files are named wherever others see them (the Drive Test mission, exports): its start date and time, the counties it went through, the driver's name for it, then "SignalProbe". The driver's name is in it, so it names the route, never people or addresses.
 _Not:_ the raw Drive file's name, which has the start time to the second and the driver's name, but no counties.

@@ -21,7 +21,7 @@ class LiveFeed(
     private val sender: CotSender,
     private val now: () -> Long = System::currentTimeMillis,
     /** Random per Drive: identifies the Drive's points to the TAK server without naming anyone. */
-    private val driveId: String = UUID.randomUUID().toString().take(8),
+    val driveId: String = UUID.randomUUID().toString().take(8),
     /** How long the Coverage Line stays on TAK maps, chosen by the driver at Start (Problem Points stay at least 12 hours). */
     private val keepMs: Long = DEFAULT_KEEP_MIN * 60_000L,
 ) {
